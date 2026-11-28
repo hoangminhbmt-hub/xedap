@@ -16,7 +16,7 @@ diagrams/xedap-so-do-noi-day.svg (.png)  Sơ đồ nối dây
 | Linh kiện | Ghi chú |
 |---|---|
 | ESP32-C3 SuperMini | Gỡ đèn đỏ trên mạch (gần cổng USB) để lúc ngủ đỡ tốn pin. Đèn xanh (IO8) firmware tự tắt |
-| 4 viên pin sạc **NiMH 1.2V** (AA, nên loại ít tự xả như Eneloop) + đế 4 viên | Tháo ra sạc rời. **KHÔNG dùng pin kiềm 1.5V** (4 viên = 6.4V, hỏng mạch) |
+| 4 viên pin sạc **NiMH 1.2V** (AA, nên loại ít tự xả như Eneloop) + đế 4 viên | Tháo ra sạc rời. **KHÔNG dùng pin kiềm 1.5V** (4 viên = 6.4V, hỏng mạch). Hoặc dùng **pin 5V qua cổng USB** – xem mục bên dưới |
 | Công tắc bật/tắt (loại gạt nhỏ, chịu ≥ 0.5 A) | Nối tiếp dây Pin (+). **Giấu kín** (trong hộp, dưới yên) để kẻ trộm không tắt được; gắn ngoài hộp thì chọn loại **chống nước** (có nắp cao su) |
 | 3 điện trở 220k | Đo % pin (cầu chia 1/3) |
 | MPU-6050 (bo GY-521 / SY-151; chip MPU-6500 cũng được) | Cảm biến rung. Gỡ đèn LED trên bo. **Nhớ hàn hàng chân** |
@@ -53,6 +53,17 @@ Pin (−) ──────────────┴────────�
 - **Tắt công tắc trước khi cắm USB** để nạp code (hoặc tháo pin).
 - Ép chặt bo MPU-6050 vào đáy hộp để cảm nhận đúng rung của xe.
 - Mạch bản v3 có dây **MPU INT → IO1** (để lắc xe đánh thức): bản v4.0 không dùng nữa, để nguyên cũng không sao.
+
+### Dùng pin 5V (sạc dự phòng, pin bơm xe) thay cho 4 pin NiMH
+
+- Cắm **cáp USB vào cổng USB-C của ESP32**. Công tắc ngắt một dây của pin. Không nối gì vào chân 5V nữa.
+- **Chỉ dùng cổng USB 5V.** KHÔNG nối vào cổng 12V hay kẹp bình của bộ kích điện xe máy – cháy mạch ngay.
+- Chọn loại pin **không tự tắt** khi dòng nhỏ: mạch chỉ dùng ~20 mA, nhiều sạc dự phòng tự ngắt ở dòng này → điện thoại báo "Mất kết nối" giả.
+  Thử: bật canh, để yên 15–20 phút xem có mất kết nối không.
+- Cầu chia đo pin không bắt buộc (lắp thì trang hiện điện áp ~5V).
+- Trên trang web: **⚙️ Cài đặt → Loại nguồn trên xe → Pin 5V qua USB**. Pin này luôn ra 5V tới lúc gần hết nên mạch không đo được %:
+  trang chỉ hiện điện áp, không báo "Pin yếu" (xem đèn trên cục pin); vẫn báo "Pin cạn" khi điện áp tụt dưới 4.2V.
+- Không cần tháo pin hay tắt công tắc khi nạp code: rút cáp pin, cắm cáp máy tính vào.
 
 ## Nạp firmware
 
@@ -108,6 +119,7 @@ Mạch không tự báo động được: **chỉ khi trang này đang mở và 
 | Bật, có kết nối | ~20 mA | ~4 ngày liên tục |
 | Quên tắt công tắc: tự ngủ, đã gỡ hết đèn | ~0.1–0.2 mA | vài tháng |
 | Quên tắt công tắc: tự ngủ, còn đèn trên 2 bo | ~2–4 mA | ~1 tháng |
+| Pin 5V qua USB (vd 4.000 mAh), bật, có kết nối | ~20 mA | ~5–6 ngày liên tục (tuỳ hiệu suất cục pin) |
 
 ## Giao thức BLE
 

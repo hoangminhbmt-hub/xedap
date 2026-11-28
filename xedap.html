@@ -30,6 +30,7 @@
   label { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 12px 0; font-size: 15px; }
   input[type=number] { width: 110px; padding: 8px; border-radius: 8px; border: 1px solid #475569; background: #0b1222; color: var(--text); }
   input[type=range] { flex: 1; }
+  select { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid #475569; background: #0b1222; color: var(--text); }
   .switch { display: flex; align-items: center; justify-content: space-between; font-size: 18px; font-weight: 600; }
   .switch input { width: 26px; height: 26px; }
   #guardState { text-align: center; font-size: 15px; color: var(--muted); margin-top: 8px; }
@@ -75,7 +76,7 @@
 
   <div class="card grid" id="metrics">
     <p class="hint" id="staleNote"></p>
-    <div class="metric"><span>Pin trên xe</span><b id="mBatt">–</b><div class="bar"><i id="battBar"></i></div></div>
+    <div class="metric"><span>Pin trên xe</span><b id="mBatt">–</b><div class="bar" id="battBarWrap"><i id="battBar"></i></div><span id="battNote" style="display:none">nguồn USB · xem % trên đèn của cục pin</span></div>
     <div class="metric"><span>Khoảng cách</span><b id="mDist">–</b><div class="bar"><i id="rssiBar"></i></div><span id="mRssi"></span></div>
     <div class="metric" style="grid-column: span 2"><span>Cảm biến rung</span><b id="mVib">–</b><div class="bar"><i id="vibBar"></i></div></div>
   </div>
@@ -91,6 +92,10 @@
   <div class="card">
     <details>
       <summary>⚙️ Cài đặt</summary>
+      <label><span>Loại nguồn trên xe</span>
+        <select id="power"><option value="nimh">4 pin NiMH</option><option value="usb">Pin 5V qua USB</option></select></label>
+      <p class="hint">Pin 5V (sạc dự phòng, pin bơm xe) luôn ra 5V tới lúc gần hết nên mạch không đo được % – xem đèn trên cục pin. Vẫn báo "Pin cạn" khi điện áp tụt dưới 4.2V.</p>
+      <hr style="border-color:#334155">
       <label><span>Cảnh báo sớm khi tín hiệu yếu hơn</span><b id="earlyVal"></b></label>
       <input id="early" type="range" min="-100" max="-60" step="1" style="width:100%">
       <p class="hint">Kéo sang trái: báo muộn hơn (xe phải xa hơn). Kéo sang phải: báo sớm hơn, dễ báo nhầm hơn.</p>
@@ -170,6 +175,33 @@ $('vibTh').value = loadSetting('vibTh', '5');
 $('vibThVal').textContent = $('vibTh').value;
 $('vibTh').oninput = () => { $('vibThVal').textContent = $('vibTh').value; saveSetting('vibTh', $('vibTh').value); };
 $('vibTh').onchange = () => { if (chCmd) send('VIB:' + $('vibTh').value).catch(e => log('Lỗi: ' + e.message)); };
+
+// ---------- Loại nguồn: 4 pin NiMH (đo được %) hoặc pin 5V qua USB (chỉ xem điện áp) ----------
+let lastPct = null, lastMv = 0;  // số đo pin gần nhất, để vẽ lại khi đổi loại nguồn
+const usbPower = () => $('power').value === 'usb';
+function showBattery() {
+  const usb = usbPower();
+  $('battBarWrap').style.display = usb ? 'none' : '';
+  $('battNote').style.display = usb ? '' : 'none';
+  if (lastPct === null) return;
+  const v = (lastMv / 1000).toFixed(2) + 'V';
+  if (lastPct < 0) {
+    $('mBatt').textContent = 'Không đo';
+  } else if (usb) {
+    $('mBatt').textContent = v;
+  } else {
+    $('mBatt').textContent = `${lastPct}% · ${v}`;
+    $('battBar').style.width = lastPct + '%';
+    $('battBar').style.background = lastPct <= 20 ? 'var(--bad)' : 'var(--ok)';
+  }
+}
+$('power').value = loadSetting('power', 'nimh');
+$('power').onchange = () => {
+  saveSetting('power', $('power').value);
+  log(usbPower() ? '🔋 Loại nguồn: pin 5V qua USB (không đo %)' : '🔋 Loại nguồn: 4 pin NiMH');
+  showBattery();
+};
+showBattery();
 
 // ---------- Vùng an toàn: bỏ qua rung khi chủ xe ở gần ----------
 // Ước lượng rất thô, phụ thuộc điện thoại, túi quần, người chắn
@@ -358,13 +390,8 @@ function onStatus(text) {
   }
   const p = Number(pct), r = Number(rssi);
 
-  if (p >= 0) {
-    $('mBatt').textContent = `${p}% · ${(Number(mv) / 1000).toFixed(2)}V`;
-    $('battBar').style.width = p + '%';
-    $('battBar').style.background = p <= 20 ? 'var(--bad)' : 'var(--ok)';
-  } else {
-    $('mBatt').textContent = 'Không đo';
-  }
+  lastPct = p; lastMv = Number(mv) || 0;
+  showBattery();
 
   if (r) {
     rssiHist.push(r);
@@ -431,7 +458,7 @@ function onStatus(text) {
     noSensorWarned = false;
     setSupport(SUPPORT_OK, false);
   }
-  if (flag === 'L' && !lowBattWarned) { lowBattWarned = true; softWarn('Pin trên xe yếu, hãy sạc pin sớm'); }
+  if (flag === 'L' && !lowBattWarned && !usbPower()) { lowBattWarned = true; softWarn('Pin trên xe yếu, hãy sạc pin sớm'); }
   if (flag === '-' && p > 30) lowBattWarned = false;
   if (flag === 'S') {
     $('guard').checked = false; $('guard').onchange();
