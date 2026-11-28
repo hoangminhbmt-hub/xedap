@@ -1,29 +1,29 @@
 /*
- * XeDap Guard v3.3 - Báo mất xe đạp qua Bluetooth LE (ESP32-C3) - bản tiết kiệm pin
+ * XeDap Guard v4.0 - Báo mất xe đạp qua Bluetooth LE (ESP32-C3) - bật/tắt bằng công tắc
  *
  * Phần cứng (mọi dây nằm ở MỘT hàng chân của ESP32-C3 SuperMini: 5V GND 3V3 4 3 2 1 0)
- *   4 viên pin sạc NiMH 1.2V : (+) → 5V, (−) → GND
- *   Cầu chia đo pin 1/3       : Pin(+) ─ 220k ─ 220k ─ GPIO0 ─ 220k ─ GND
- *   MPU-6050 (GY-521/SY-151)  : VCC→3V3, GND→GND, SCL→GPIO4, SDA→GPIO3, INT→GPIO1
- *                               XDA, XCL, AD0 bỏ trống. GPIO2 bỏ trống.
+ *   4 viên pin sạc NiMH 1.2V : (+) → CÔNG TẮC → 5V, (−) → GND
+ *   Cầu chia đo pin 1/3       : 5V (sau công tắc) ─ 220k ─ 220k ─ GPIO0 ─ 220k ─ GND
+ *                               (nối SAU công tắc: tắt công tắc thì cầu chia cũng hết điện)
+ *   MPU-6050 (GY-521/SY-151)  : VCC→3V3, GND→GND, SCL→GPIO4, SDA→GPIO3
+ *                               INT, XDA, XCL, AD0 bỏ trống. GPIO1, GPIO2 bỏ trống.
+ *                               (bản v3 nối INT→GPIO1 để lắc dậy; dây đó còn nối cũng không sao)
  *                               (lỡ đảo SDA/SCL hoặc AD0 lên 3V3 thì firmware vẫn tự nhận ra)
- *   Không đèn, không còi: mọi báo động nằm trên điện thoại (app/xedap.html).
+ *   Không đèn, không còi: mọi báo động nằm trên điện thoại (xedap.html).
  * Board    : ESP32C3 Dev Module, Arduino-ESP32 core >= 3.0, USB CDC On Boot: Enabled
  * Thư viện  : NimBLE-Arduino >= 2.1 (h2zero)
  *
- * Ngủ (Bluetooth tắt hẳn):
- *   - Lệnh SLEEP từ app, hoặc tự ngủ sau 3 phút không ai kết nối và không canh.
- *   - Đang canh mà mất kết nối quá 10 phút cũng tự ngủ (tắt canh), tránh thức mãi hết pin.
- *     Còn điện thoại kết nối thì không bao giờ tự ngủ.
- *   - Xe đứng yên lúc đi ngủ -> lắc xe ~2 giây để đánh thức.
- *   - Xe đang rung lúc đi ngủ, hoặc vừa bị lắc dậy mà không ai kết nối (đang đạp xe)
- *     -> KHÔNG nhận lắc; cứ 20 giây tự dậy ~0.5 giây kiểm tra (không bật Bluetooth),
- *     xe đứng yên mới bật lại chế độ lắc. Dựng xe xong chờ tối đa ~20 giây là lắc dậy được.
+ * Bật công tắc: mạch khởi động ở trạng thái KHÔNG canh, phát Bluetooth chờ điện thoại.
+ * Ngủ (Bluetooth tắt, chỉ chạy lại khi TẮT công tắc rồi BẬT lại):
+ *   - Lệnh SLEEP từ app (nút "Tắt xe từ xa").
+ *   - Lưới an toàn khi quên tắt công tắc: không ai kết nối & không canh 5 phút,
+ *     hoặc đang canh mà mất kết nối 10 phút. Còn điện thoại kết nối thì không tự ngủ.
+ *   - Pin cạn (< 4.2V).
  *
  * Gói trạng thái (notify, 1 giây/lần): "<pin %>,<pin mV>,<rssi>,<cờ>,<rung>,<canh>"
  *   vd "87,5400,-62,-,12,A"   pin % = -1 khi không lắp cầu chia
- *   cờ: '-' bình thường, 'L' pin yếu, 'S' pin cạn -> ngủ hẳn, 'Z' sắp ngủ,
- *       'N' không thấy cảm biến rung -> không ngủ được
+ *   cờ: '-' bình thường, 'L' pin yếu, 'S' pin cạn -> ngủ, 'Z' sắp ngủ,
+ *       'N' không thấy cảm biến rung -> không phát hiện được rung
  *   rung: độ rung mạnh nhất trong giây vừa qua, đơn vị 10 mg (0-99), 0 = xe đứng yên
  *   canh: 'D' không canh, 'A' đang canh
  * Lệnh (write): "ARM", "DISARM", "SLEEP", "VIB:5", "PIN:654321", "UNPAIR"
@@ -36,10 +36,9 @@
 
 // ---------- Chân (cùng một hàng) ----------
 constexpr int PIN_VBAT = 0;  // giữa cầu chia (220k+220k) / 220k  (ADC1)
-constexpr int PIN_INT = 1;   // MPU-6050 INT - chân đánh thức khi ngủ sâu (GPIO0-5)
 constexpr int PIN_SDA = 3;   // MPU-6050 SDA
 constexpr int PIN_SCL = 4;   // MPU-6050 SCL
-// GPIO2 bỏ trống (chân khởi động, tránh bị kéo xuống lúc bật nguồn)
+// GPIO1 bỏ trống (bản v3 dùng cho INT), GPIO2 bỏ trống (chân khởi động)
 constexpr int PIN_LED = 8;   // LED trên mạch: không dùng, để tắt hẳn
 
 // ---------- Cấu hình ----------
@@ -50,18 +49,10 @@ constexpr uint16_t VBAT_NONE_MV = 3000;   // thấp hơn = không lắp cầu ch
 constexpr uint16_t VBAT_LOW_MV = 4600;    // 1.15V/viên (~20%) -> báo pin yếu
 constexpr uint16_t VBAT_EMPTY_MV = 4200;  // 1.05V/viên -> ngủ hẳn, tránh xả hỏng pin NiMH
 
-constexpr uint32_t IDLE_SLEEP_MS = 3UL * 60 * 1000;  // không kết nối & không canh -> tự ngủ
+constexpr uint32_t IDLE_SLEEP_MS = 5UL * 60 * 1000;         // không kết nối & không canh -> tự ngủ
 constexpr uint32_t ARMED_LOST_SLEEP_MS = 10UL * 60 * 1000;  // đang canh mà mất kết nối -> vẫn ngủ
-constexpr uint32_t LOCK_CHECK_MS = 20UL * 1000;      // ngủ khoá lắc: 20 giây dậy kiểm tra 1 lần
-constexpr uint32_t MOVE_RECENT_MS = 10000;           // rung trong 10 giây cuối = xe đang di chuyển
-constexpr uint8_t MOVE_LEVEL = 5;                    // mức rung coi là "đang di chuyển" (50 mg)
 
 constexpr float VIB_MG_PER_LEVEL = 10.0f;  // 1 mức rung = 10 mg
-constexpr float WAKE_MG = 80.0f;           // lúc vừa thức: rung > 80 mg mới tính
-constexpr int WAKE_BINS = 8;               // cần 8 khoảng 100 ms có rung trong 3 giây
-constexpr float STILL_MG = 50.0f;          // kiểm tra đứng yên: rung > 50 mg là còn chạy
-constexpr uint8_t MOT_THR_6050 = 20;       // ngưỡng đánh thức MPU-6050 (~40 mg, 2 mg/đơn vị)
-constexpr uint8_t MOT_THR_6500 = 10;       // ngưỡng đánh thức MPU-6500 (~40 mg, 4 mg/đơn vị)
 
 constexpr char DEVICE_NAME[] = "XeDap";
 
@@ -89,7 +80,7 @@ uint8_t emptyCount = 0;
 
 // Cảm biến
 bool mpuOk = false;
-bool mpu6500 = false;    // chip họ MPU-6500 (hay bị bán thay MPU-6050): thanh ghi ngủ khác
+bool mpu6500 = false;    // chip họ MPU-6500 (hay bị bán thay MPU-6050): thanh ghi lọc khác
 uint8_t mpuAddr = 0x68;
 uint8_t mpuWho = 0;
 bool i2cSwapped = false; // dây SDA/SCL bị đảo
@@ -97,13 +88,10 @@ float refX = 0, refY = 0, refZ = 0;  // gia tốc trung bình (mg), để tính 
 bool refInit = false;
 float vibPeak = 0;                   // rung mạnh nhất trong giây hiện tại (mg)
 uint8_t vibLevel = 0;
-uint32_t lastMoveAt = 0;             // lần cuối rung >= MOVE_LEVEL
 
-bool armed = false;         // đang canh (lưu NVS)
+bool armed = false;         // đang canh (không lưu: bật công tắc luôn bắt đầu không canh)
 uint8_t vibTh = 5;          // ngưỡng rung do app đặt (chỉ lưu lại, app tự báo động)
-bool wokeByShake = false;
-bool everConnected = false;
-uint32_t idleSince = 0;
+uint32_t idleSince = 0;     // lần cuối có kết nối (để tự ngủ)
 
 // =====================================================================
 //  MPU-6050 / MPU-6500 (I2C, không cần thư viện)
@@ -166,7 +154,7 @@ const char* mpuName() {
   return mpu6500 ? "MPU-6500" : "MPU-6050";
 }
 
-// Chế độ thức: chỉ bật gia tốc kế, tắt con quay để đỡ tốn điện
+// Chỉ bật gia tốc kế, tắt con quay để đỡ tốn điện
 bool mpuStartActive() {
   if (!mpuWrite(0x6B, 0x80)) return false;  // reset
   delay(100);
@@ -178,42 +166,12 @@ bool mpuStartActive() {
   if (mpu6500) mpuWrite(0x1D, 0x03);  // 6500: lọc riêng cho gia tốc 44 Hz
   mpuWrite(0x19, 19);    // 50 mẫu/giây
   mpuWrite(0x1C, 0x00);  // ±2g
-  mpuWrite(0x38, 0x00);  // không ngắt khi đang thức
-  mpuWrite(0x37, 0x20);  // INT mức cao, đẩy kéo, giữ mức tới khi đọc INT_STATUS
+  mpuWrite(0x38, 0x00);  // không dùng ngắt
   delay(20);
   return true;
 }
 
-// Ngủ chờ lắc: đo vài lần/giây, rung quá ngưỡng -> chân INT lên cao đánh thức ESP32
-void mpuStartMotionWake() {
-  mpuWrite(0x38, 0x00);
-  mpuWrite(0x37, 0x20);  // INT mức cao, giữ mức
-  if (mpu6500) {
-    mpuWrite(0x6B, 0x01);
-    mpuWrite(0x6C, 0x07);  // gia tốc bật, con quay tắt
-    mpuWrite(0x1D, 0x09);  // lọc gia tốc 184 Hz
-    mpuWrite(0x38, 0x40);  // bật ngắt "wake on motion"
-    mpuWrite(0x69, 0xC0);  // so mẫu hiện tại với mẫu trước
-    mpuWrite(0x1F, MOT_THR_6500);
-    mpuWrite(0x1E, 4);     // đo ~4 lần/giây
-    mpuWrite(0x6B, 0x21);  // chế độ chu kỳ tiết kiệm
-  } else {
-    mpuWrite(0x6B, 0x08);
-    mpuWrite(0x6C, 0x07);
-    mpuWrite(0x1C, 0x00);  // bộ lọc thông cao: reset
-    mpuWrite(0x1F, MOT_THR_6050);
-    mpuWrite(0x20, 1);     // chỉ cần 1 mẫu vượt ngưỡng
-    mpuWrite(0x38, 0x40);  // bật ngắt phát hiện chuyển động
-    delay(50);
-    mpuWrite(0x1C, 0x07);  // giữ vị trí hiện tại làm mốc so sánh
-    mpuWrite(0x6C, 0x47);  // đo 5 lần/giây, con quay tắt
-    mpuWrite(0x6B, 0x28);  // chế độ chu kỳ tiết kiệm (~0.02 mA)
-  }
-  delay(300);
-  mpuRead8(0x3A);  // xoá ngắt cũ
-}
-
-// Gọi mỗi 20 ms khi đang thức
+// Gọi mỗi 20 ms
 void sampleVibration() {
   static uint8_t fails = 0;
   float x, y, z;
@@ -239,22 +197,6 @@ void sampleVibration() {
   refX += dx * 0.02f;
   refY += dy * 0.02f;
   refZ += dz * 0.02f;
-}
-
-// Đếm số khoảng 100 ms có rung > mg trong 'bins' khoảng; dừng sớm khi đạt 'need'
-int countShakeBins(int bins, float mg, int need) {
-  int n = 0;
-  for (int b = 0; b < bins; b++) {
-    float peak = 0;
-    for (int i = 0; i < 5; i++) {
-      vibPeak = 0;
-      sampleVibration();
-      if (vibPeak > peak) peak = vibPeak;
-      delay(20);
-    }
-    if (peak > mg && ++n >= need) break;
-  }
-  return n;
 }
 
 // =====================================================================
@@ -353,28 +295,22 @@ void setupBle() {
 }
 
 // =====================================================================
-//  Ngủ
+//  Ngủ: không có nguồn đánh thức -> chỉ chạy lại khi tắt rồi bật công tắc
 // =====================================================================
-void saveArmed(bool a) {
-  armed = a;
-  prefs.begin("xedap", false);
-  prefs.putBool("armed", armed);
-  prefs.end();
+void sleepUntilPowerCycle() {
+  if (mpuOk) mpuWrite(0x6B, 0x40);  // MPU ngủ hẳn
+  Serial.flush();
+  esp_deep_sleep_start();
 }
 
 // Pin cạn: tắt hẳn, chỉ chạy lại khi thay pin đã sạc
 void deepSleepForever() {
   Serial.println("Pin can -> ngu han. Thay pin da sac de chay lai.");
-  Serial.flush();
-  if (mpuOk) mpuWrite(0x6B, 0x40);  // MPU ngủ hẳn
-  esp_deep_sleep_start();
+  sleepUntilPowerCycle();
 }
 
-// lockLac = true: không nhận lắc (xe đang chạy), 20 giây dậy kiểm tra 1 lần
-void goSleep(const char* why, bool lockLac) {
-  Serial.printf("Ngu (%s). %s\n", why,
-                lockLac ? "Xe dang chay -> 20 giay kiem tra 1 lan, dung yen moi lac duoc."
-                        : "Lac xe ~2 giay de danh thuc.");
+void goSleep(const char* why) {
+  Serial.printf("Ngu (%s). Tat cong tac roi bat lai de chay tiep.\n", why);
   if (bleAuthed) {
     sendStatus('Z');  // báo điện thoại: sắp ngủ, đừng báo động mất kết nối
     delay(500);
@@ -384,28 +320,8 @@ void goSleep(const char* why, bool lockLac) {
     delay(300);
   }
   if (server) NimBLEDevice::getAdvertising()->stop();
-  if (armed) saveArmed(false);  // ngủ = không canh
-
-  if (lockLac) {
-    mpuWrite(0x6B, 0x40);  // MPU ngủ hẳn, ESP32 tự dậy theo giờ
-    esp_sleep_enable_timer_wakeup((uint64_t)LOCK_CHECK_MS * 1000ULL);
-  } else {
-    mpuStartMotionWake();
-    // INT đang ở mức cao (vừa có rung) thì xoá rồi chờ, tránh vừa ngủ đã thức
-    for (int i = 0; i < 10 && digitalRead(PIN_INT); i++) {
-      mpuRead8(0x3A);
-      delay(200);
-    }
-    esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_INT, ESP_GPIO_WAKEUP_GPIO_HIGH);
-  }
-  Serial.flush();
-  esp_deep_sleep_start();
-}
-
-// Tự quyết kiểu ngủ: xe vừa rung trong 10 giây cuối -> khoá lắc
-void goSleepAuto(const char* why) {
-  bool moving = lastMoveAt && millis() - lastMoveAt < MOVE_RECENT_MS;
-  goSleep(why, moving);
+  armed = false;
+  sleepUntilPowerCycle();
 }
 
 // =====================================================================
@@ -416,19 +332,13 @@ void handleCommand(char* c) {
   Serial.printf("[CMD] %s\n", c);
 
   if (!strcmp(c, "ARM")) {
-    saveArmed(true);
+    armed = true;
     sendStatus('-');
   } else if (!strcmp(c, "DISARM")) {
-    saveArmed(false);
+    armed = false;
     sendStatus('-');
   } else if (!strcmp(c, "SLEEP")) {
-    // Không có cảm biến thì không có gì đánh thức được -> không cho ngủ, báo app
-    if (mpuOk) {
-      goSleepAuto("lenh tu dien thoai");
-    } else {
-      Serial.println("Khong thay MPU-6050 -> bo qua lenh ngu. Kiem tra day VCC GND SCL SDA.");
-      sendStatus('N');
-    }
+    goSleep("lenh tu dien thoai");
   } else if (!strncmp(c, "VIB:", 4)) {
     vibTh = constrain(atoi(c + 4), 1, 30);
     prefs.begin("xedap", false);
@@ -464,10 +374,10 @@ void printStatusLine(uint32_t now, bool connected) {
                 vbatMv, batteryPercent(vbatMv), mpuName(), mpuAddr, mpuWho,
                 i2cSwapped ? ", SDA/SCL bi dao" : "", armed ? "BAT" : "tat",
                 connected ? (bleAuthed ? "co" : "chua ghep doi") : "khong", vibLevel);
-  if (!mpuOk) Serial.print(" | KHONG NGU DUOC: kiem tra day MPU");
-  else if (connected) Serial.print(" | khong tu ngu");
+  if (connected) Serial.print(" | khong tu ngu");
   else if (armed) Serial.printf(" | dang canh, mat ket noi -> tu ngu sau %ld s", max(left, 0L));
   else Serial.printf(" | tu ngu sau %ld s", max(left, 0L));
+  if (!mpuOk) Serial.print(" | KHONG THAY CAM BIEN RUNG: kiem tra day MPU");
   Serial.println();
 }
 
@@ -476,7 +386,6 @@ void slowTasks() {
 
   vibLevel = (uint8_t)min(vibPeak / VIB_MG_PER_LEVEL, 99.0f);
   vibPeak = 0;
-  if (vibLevel >= MOVE_LEVEL) lastMoveAt = now;
   if (vibLevel) Serial.printf("[RUNG] %u\n", vibLevel);
 
   // Chưa thấy cảm biến (dây lỏng lúc khởi động / vừa tuột) -> 5 giây dò lại 1 lần
@@ -525,15 +434,11 @@ void slowTasks() {
     printStatusLine(now, connected);
   }
 
-  // Tự ngủ: tính từ lần cuối có kết nối. Không canh: 3 phút. Đang canh: 10 phút
-  // (đủ để điện thoại kết nối lại khi chủ quay về, nhưng không thức mãi hết pin)
+  // Tự ngủ (lưới an toàn khi quên tắt công tắc): tính từ lần cuối có kết nối.
+  // Không canh: 5 phút. Đang canh: 10 phút (đủ để điện thoại kết nối lại khi chủ quay về)
   if (connected) idleSince = now;
-  if (mpuOk && now - idleSince > idleLimitMs()) {
-    // Đang canh: xe vừa rung (bị dắt đi?) thì khoá lắc, đứng yên thì lắc là dậy
-    if (armed) goSleepAuto("dang canh nhung mat ket noi qua 10 phut");
-    // Vừa bị lắc dậy mà không ai dùng -> nhiều khả năng đang đạp xe -> khoá lắc
-    else if (wokeByShake && !everConnected) goSleep("lac day nhung khong ai ket noi", true);
-    else goSleepAuto("khong ai ket noi");
+  if (now - idleSince > idleLimitMs()) {
+    goSleep(armed ? "dang canh nhung mat ket noi qua 10 phut" : "khong ai ket noi trong 5 phut");
   }
 
   sendStatus(flag);
@@ -548,16 +453,11 @@ void setup() {
   // Để chân thả nổi (INPUT) thì nhiễu lúc phát Bluetooth làm LED nháy lấp loé.
   pinMode(PIN_LED, OUTPUT);
   digitalWrite(PIN_LED, HIGH);
-  pinMode(PIN_INT, INPUT_PULLDOWN);  // chưa lắp MPU thì chân đứng ở mức thấp
   analogReadResolution(12);
 
-  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
-  bool fromSleep = cause == ESP_SLEEP_WAKEUP_GPIO || cause == ESP_SLEEP_WAKEUP_TIMER;
-  if (!fromSleep) {
-    // Mới cắm điện: chờ tối đa 2 giây cho Serial Monitor kịp kết nối, khỏi mất chữ
-    uint32_t t = millis();
-    while (!Serial && millis() - t < 2000) delay(10);
-  }
+  // Vừa bật công tắc / cắm USB: chờ tối đa 2 giây cho Serial Monitor kịp kết nối, khỏi mất chữ
+  uint32_t t = millis();
+  while (!Serial && millis() - t < 2000) delay(10);
 
   mpuOk = mpuFind() && mpuStartActive();
 
@@ -565,19 +465,8 @@ void setup() {
   vbatMv = readVbatMv();
   if (vbatMv >= VBAT_NONE_MV && vbatMv < VBAT_EMPTY_MV) deepSleepForever();
 
-  if (mpuOk && cause == ESP_SLEEP_WAKEUP_TIMER) {
-    // Đang khoá lắc: kiểm tra nhanh 0.5 giây, có rung là xe còn chạy (chưa bật Bluetooth)
-    if (countShakeBins(5, STILL_MG, 1) >= 1) goSleep("xe van dang chay", true);
-    else goSleep("xe da dung yen", false);
-  }
-  if (mpuOk && cause == ESP_SLEEP_WAKEUP_GPIO) {
-    if (countShakeBins(30, WAKE_MG, WAKE_BINS) < WAKE_BINS) goSleep("chi la va cham le", false);
-    wokeByShake = true;
-  }
-
   prefs.begin("xedap", true);
   pairPin = prefs.getUInt("pin", DEFAULT_PIN);
-  armed = prefs.getBool("armed", false);  // khôi phục trạng thái canh sau khi mất điện
   vibTh = prefs.getUChar("vibTh", 5);
   prefs.end();
 
@@ -585,9 +474,8 @@ void setup() {
   setupBle();
   idleSince = millis();
 
-  Serial.printf("XeDap v3.3 san sang%s. Pin %u mV (%d%%), cam bien: %s, PIN ghep doi: %06lu\n",
-                wokeByShake ? " (vua lac day)" : "", vbatMv, batteryPercent(vbatMv), mpuName(),
-                (unsigned long)pairPin);
+  Serial.printf("XeDap v4.0 san sang. Pin %u mV (%d%%), cam bien: %s, PIN ghep doi: %06lu\n",
+                vbatMv, batteryPercent(vbatMv), mpuName(), (unsigned long)pairPin);
   if (mpuOk) {
     Serial.printf("  dia chi I2C 0x%02X, WHO_AM_I 0x%02X%s\n", mpuAddr, mpuWho,
                   i2cSwapped ? " - SDA/SCL dang bi DAO (van chay duoc)" : "");
@@ -604,7 +492,6 @@ void loop() {
 
   if (evAuthed) {
     evAuthed = false;
-    everConnected = true;
     Serial.println("Dien thoai da ket noi");
     // Khoảng kết nối 200-400 ms, mất tín hiệu 4 s thì coi là rớt kết nối
     server->updateConnParams(connHandle, 160, 320, 0, 400);

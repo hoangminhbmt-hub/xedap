@@ -41,7 +41,7 @@
   .bar { height: 8px; border-radius: 4px; background: #0b1222; overflow: hidden; margin-top: 6px; }
   .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s; }
   .hint { color: var(--muted); font-size: 13px; }
-  /* Mất kết nối / xe ngủ: số liệu là giá trị cũ, làm mờ đi */
+  /* Mất kết nối / xe đã tắt: số liệu là giá trị cũ, làm mờ đi */
   .grid.stale .metric b, .grid.stale .metric .bar, .grid.stale #mRssi { opacity: .35; }
   #staleNote { grid-column: span 2; margin: 0; display: none; }
   .grid.stale #staleNote { display: block; }
@@ -82,10 +82,10 @@
 
   <div class="card">
     <div class="grid">
-      <button id="btnSleep" disabled>😴 Cho xe ngủ</button>
+      <button id="btnSleep" disabled>🔌 Tắt xe từ xa</button>
       <button id="btnTest">🚨 Thử còi</button>
     </div>
-    <p class="hint">Ngủ: mạch tắt Bluetooth để giữ pin hàng tháng. <b>Lắc xe khoảng 2 giây</b> để đánh thức – để trang này mở, điện thoại sẽ tự kết nối lại. Vừa đạp xe xong thì chờ khoảng 20 giây sau khi dựng xe mới lắc dậy được (mạch không nhận lắc khi đang chạy, để đỡ hao pin).</p>
+    <p class="hint">Xe bật/tắt bằng <b>công tắc</b>. Không dùng xe thì tắt công tắc. Quên tắt thì mạch tự ngủ sau 5 phút không ai kết nối (đang canh: 10 phút). <b>Tắt xe từ xa</b>: mạch ngủ ngay để giữ pin. Xe đã ngủ thì muốn dùng lại phải <b>tắt công tắc rồi bật lại</b> – để trang này mở, điện thoại sẽ tự kết nối lại.</p>
   </div>
 
   <div class="card">
@@ -148,12 +148,12 @@ let weakCount = 0, earlyWarned = false, lowBattWarned = false;
 let vibWarnAt = 0, vibQuietUntil = 0;
 let deviceGuard = '', guardPendingUntil = 0;  // trạng thái canh do mạch báo: 'D' / 'A'
 let audioCtx = null, siren = null, wakeLock = null;
-let sleeping = false;   // xe đang ngủ (do mình bấm Ngủ hoặc mạch báo 'Z')
+let sleeping = false;   // xe đã tắt/ngủ (do mình bấm Tắt xe từ xa hoặc mạch báo 'Z')
 let noSensorWarned = false;  // đã báo "không thấy cảm biến rung" (cờ 'N')
-let lostWhileGuard = false;  // mất kết nối lúc đang canh: mạch có thể đã tự ngủ và tắt canh
+let lostWhileGuard = false;  // mất kết nối lúc đang canh: mạch có thể đã tự ngủ / tắt công tắc
 let lastDataAt = 0;          // lúc nhận gói dữ liệu gần nhất (để ghi "số liệu lần cuối")
-const NO_SENSOR_MSG = '⚠ Xe KHÔNG ngủ được: mạch không thấy cảm biến rung MPU-6050. ' +
-  'Kiểm tra dây VCC→3V3, GND, SCL→IO4, SDA→IO3 và mối hàn. Mạch đang thức nên sẽ hao pin.';
+const NO_SENSOR_MSG = '⚠ Mạch không thấy cảm biến rung MPU-6050 nên KHÔNG báo được khi xe bị rung ' +
+  '(vẫn báo ra xa và mất kết nối). Kiểm tra dây VCC→3V3, GND, SCL→IO4, SDA→IO3 và mối hàn.';
 const RSSI_AVG_N = 5;   // lấy trung bình 5 lần đo (5 giây) vì tín hiệu dao động mạnh
 let rssiHist = [], zoneLogAt = 0;
 
@@ -211,7 +211,7 @@ function log(msg) {
 function setConnected(on) {
   $('dot').classList.toggle('on', on);
   $('connText').textContent = on ? 'Đã kết nối'
-    : sleeping ? '😴 Xe đang ngủ – lắc xe để đánh thức'
+    : sleeping ? '😴 Xe đã tắt – bật lại công tắc để dùng'
     : (device ? 'Đang tìm lại xe…' : 'Chưa kết nối');
   $('btnConnect').textContent = on ? 'Ngắt kết nối' : 'Kết nối với xe';
   ['btnSleep', 'btnPin', 'btnUnpair', 'btnZone'].forEach(id => $(id).disabled = !on);
@@ -220,14 +220,14 @@ function setConnected(on) {
   updateStale();
 }
 
-// Không còn nhận dữ liệu (mất kết nối, xe ngủ): làm mờ ô số liệu, ghi giờ lần cuối
+// Không còn nhận dữ liệu (mất kết nối, xe đã tắt): làm mờ ô số liệu, ghi giờ lần cuối
 function updateStale() {
   const live = !!(device && device.gatt.connected && rxCount > 0 && Date.now() - lastRx < STALE_MS);
   const stale = !live && lastDataAt > 0;
   $('metrics').classList.toggle('stale', stale);
   if (stale) {
     const t = new Date(lastDataAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-    $('staleNote').textContent = `Số liệu lần cuối lúc ${t}` + (sleeping ? ' – xe đang ngủ' : ' – chưa nhận dữ liệu mới');
+    $('staleNote').textContent = `Số liệu lần cuối lúc ${t}` + (sleeping ? ' – xe đã tắt' : ' – chưa nhận dữ liệu mới');
   }
 }
 
@@ -238,7 +238,7 @@ function updateGuardText() {
   const el = $('guardState');
   el.classList.toggle('on', on && live);
   el.classList.toggle('warn', on && !live);
-  if (!on) el.textContent = sleeping ? 'Xe đang ngủ – không canh' : 'Đang tắt – không báo động khi mất kết nối';
+  if (!on) el.textContent = sleeping ? 'Xe đã tắt – không canh' : 'Đang tắt – không báo động khi mất kết nối';
   else if (live) el.textContent = $('zoneOn').checked
     ? `Đang canh – báo khi xe bị rung lúc bạn ở xa (${distText(Number($('zone').value))}), ra xa hoặc mất kết nối`
     : 'Đang canh – điện thoại báo khi xe bị rung, ra xa hoặc mất kết nối';
@@ -333,7 +333,7 @@ function onStatus(text) {
   lastRx = lastDataAt = Date.now();
   lostAlarmed = false;
   if (++rxCount === 1) {
-    if (sleeping) { sleeping = false; softWarn('Xe đã thức dậy và kết nối lại'); }
+    if (sleeping) { sleeping = false; softWarn('Xe đã bật lại và kết nối'); }
     setSupport(SUPPORT_OK, false);
     updateGuardText();
     log('Đã ghép đôi, đang nhận dữ liệu từ xe');
@@ -348,8 +348,8 @@ function onStatus(text) {
       const want = guardSt !== 'D';
       if ($('guard').checked !== want) {
         $('guard').checked = want;
-        // Mạch v3.3: đang canh mà mất kết nối quá 10 phút thì tự ngủ và tắt canh
-        if (!want && lostWhileGuard) softWarn('Xe đã tự ngủ lúc mất kết nối nên đã tắt canh – bật lại Canh xe nếu cần');
+        // Mạch tắt công tắc rồi bật lại, hoặc tự ngủ lúc mất kết nối -> chạy lại ở trạng thái không canh
+        if (!want && lostWhileGuard) softWarn('Xe đã tắt rồi bật lại nên không còn canh – bật lại Canh xe nếu cần');
         else log(want ? 'Mạch đang canh xe – đã bật Canh xe' : 'Mạch không canh – đã tắt Canh xe');
       }
     }
@@ -418,15 +418,14 @@ function onStatus(text) {
     sleeping = true;
     $('guard').checked = false;
     vibWarnAt = 0; weakCount = 0; earlyWarned = false;
-    log('😴 Xe đi ngủ. Lắc xe khoảng 2 giây để đánh thức.');
+    log('😴 Xe đã tắt. Muốn dùng lại: tắt công tắc rồi bật lại.');
     updateGuardText();
   }
   if (flag === 'N') {
-    if (sleeping) { sleeping = false; setConnected(true); }
     if (!noSensorWarned) {
       noSensorWarned = true;
       setSupport(NO_SENSOR_MSG, true);
-      softWarn('Xe không ngủ được: không thấy cảm biến rung');
+      softWarn('Không thấy cảm biến rung – không báo được khi xe bị rung');
     }
   } else if (noSensorWarned && flag === '-') {
     noSensorWarned = false;
@@ -518,7 +517,7 @@ function onDisconnected() {
   setConnected(false);
   if (manualDisconnect) { log('Đã ngắt kết nối'); return; }
   if (sleeping) {
-    log('Xe đang ngủ – trang sẽ tự kết nối lại khi xe được lắc dậy');
+    log('Xe đã tắt – trang sẽ tự kết nối lại khi bật lại công tắc');
     reconnectLoop();
     return;
   }
@@ -566,21 +565,19 @@ $('btnTest').onclick = () => {
   setTimeout(stopSiren, 3000);
 };
 $('btnSleep').onclick = () => {
-  if (!confirm('Cho xe ngủ?\n\nXe sẽ KHÔNG canh trong lúc ngủ.\nMuốn đánh thức: lắc xe khoảng 2 giây.')) return;
+  if (!confirm('Tắt xe từ xa?\n\nXe sẽ KHÔNG canh.\nMuốn dùng lại: tắt công tắc rồi bật lại.')) return;
   sleeping = true;
   $('guard').checked = false;
   vibWarnAt = 0; weakCount = 0; earlyWarned = false;
   updateGuardText();
   const askedAt = Date.now();
-  noSensorWarned = false;  // lần này báo lại nếu mạch từ chối ngủ
   send('SLEEP').catch(e => { sleeping = false; log('Lỗi: ' + e.message); });
-  // Mạch ngủ thì sẽ ngắt kết nối ngay. 6 giây sau vẫn nhận dữ liệu = mạch không ngủ
+  // Mạch tắt thì sẽ ngắt kết nối ngay. 6 giây sau vẫn nhận dữ liệu = lệnh không tới mạch
   setTimeout(() => {
     if (sleeping && device && device.gatt.connected && lastRx > askedAt + 3000) {
       sleeping = false;
       setConnected(true);
-      setSupport(NO_SENSOR_MSG, true);
-      softWarn('Xe KHÔNG ngủ: mạch vẫn đang thức sau khi bấm Ngủ (xem hướng dẫn ở đầu trang)');
+      softWarn('Xe chưa tắt: mạch vẫn gửi dữ liệu. Bấm lại, hoặc tắt công tắc');
     }
   }, 6000);
 };
