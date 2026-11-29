@@ -60,7 +60,7 @@ Pin (−) ──────────────┴────────�
 - **Chỉ dùng cổng USB 5V.** KHÔNG nối vào cổng 12V hay kẹp bình của bộ kích điện xe máy – cháy mạch ngay.
 - Chọn loại pin **không tự tắt** khi dòng nhỏ: mạch chỉ dùng ~20 mA, nhiều sạc dự phòng tự ngắt ở dòng này → điện thoại báo "Mất kết nối" giả.
   Thử: bật canh, để yên 15–20 phút xem có mất kết nối không.
-- Cầu chia đo pin không bắt buộc. Lắp thì trang đo được điện áp, nhưng chỉ **~4,5–4,7V dù pin đầy**: trên mạch SuperMini có đi-ốt giữa cổng USB và chân 5V, sụt ~0,3–0,5V. Đó là bình thường.
+- Cầu chia đo pin không bắt buộc. Lắp thì trang đo được điện áp, nhưng chỉ **~4,5–4,8V dù pin đầy**: trên mạch SuperMini có đi-ốt giữa cổng USB và chân 5V, sụt ~0,2–0,5V (thay đổi theo dây cáp, lúc phát Bluetooth). Dưới 5V là bình thường.
 - Trên trang web: **⚙️ Cài đặt → Loại nguồn trên xe → Pin 5V qua USB**. Pin này luôn ra 5V tới lúc gần hết nên mạch không đo được %:
   ô pin hiện **"Có điện ✓"** (dưới 4,3V: **"Điện yếu"**, cục pin sắp hết thật) kèm điện áp; % xem trên đèn của cục pin.
 - Trang tự báo loại nguồn cho mạch mỗi lần kết nối (lệnh `SRC:USB`, mạch nhớ lại). Với nguồn USB, firmware v4.1 **bỏ ngưỡng tắt 4,2V**

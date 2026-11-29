@@ -94,7 +94,7 @@
       <summary>⚙️ Cài đặt</summary>
       <label><span>Loại nguồn trên xe</span>
         <select id="power"><option value="nimh">4 pin NiMH</option><option value="usb">Pin 5V qua USB</option></select></label>
-      <p class="hint">Pin 5V (sạc dự phòng, pin bơm xe) luôn ra 5V tới lúc gần hết nên mạch không đo được % – xem đèn trên cục pin. Chân 5V nằm sau đi-ốt trên mạch nên pin đầy cũng chỉ ~4,5–4,7V. Dưới 4,3V trang báo "Điện yếu". Chọn đúng loại nguồn để mạch (firmware v4.1) không tự tắt nhầm như pin NiMH cạn.</p>
+      <p class="hint">Pin 5V (sạc dự phòng, pin bơm xe) luôn ra 5V tới lúc gần hết nên mạch không đo được % – xem đèn trên cục pin. Chân 5V nằm sau đi-ốt trên mạch nên pin đầy cũng chỉ ~4,5–4,8V (dưới 5V là bình thường). Dưới 4,3V trang báo "Điện yếu". Chọn đúng loại nguồn để mạch (firmware v4.1) không tự tắt nhầm như pin NiMH cạn.</p>
       <hr style="border-color:#334155">
       <label><span>Cảnh báo sớm khi tín hiệu yếu hơn</span><b id="earlyVal"></b></label>
       <input id="early" type="range" min="-100" max="-60" step="1" style="width:100%">
@@ -195,7 +195,7 @@ function showBattery() {
     const weak = lastMv < USB_WEAK_MV;
     $('mBatt').textContent = weak ? 'Điện yếu' : 'Có điện ✓';
     $('mBatt').style.color = weak ? 'var(--warn)' : '';
-    $('battNote').textContent = `${v} · pin đầy cũng chỉ ~4,5–4,7V · % xem trên đèn cục pin`;
+    $('battNote').textContent = `${v} · dưới 5V là bình thường · % xem trên đèn cục pin`;
   } else {
     $('mBatt').textContent = `${lastPct}% · ${v}`;
     $('battBar').style.width = lastPct + '%';
