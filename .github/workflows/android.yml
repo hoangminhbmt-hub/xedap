@@ -1,0 +1,62 @@
+# Build app Android (thư mục android/) thành file APK.
+# - Mọi lần push có đổi android/: build, lưu APK ở mục Artifacts của lần chạy.
+# - Push lên main: tạo thêm 1 bản phát hành, tải bằng điện thoại tại link cố định
+#   https://github.com/hoangminhbmt-hub/xedap/releases/latest/download/xedap.apk
+name: Build Android APK
+
+on:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Giữ cùng một khoá ký giữa các lần build để cài bản mới đè lên bản cũ
+      # (cache hết hạn nếu 7 ngày không build: khi đó phải gỡ app cũ rồi cài lại)
+      - name: Khoa ky APK (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: xedap-apk-signing-v1
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Doi ten APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk xedap.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xedap-apk
+          path: xedap.apk
+
+      - name: Ban phat hanh (chi nhanh main)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: XeDap Guard Android 1.0.${{ github.run_number }}
+          body: |
+            App Android XeDap Guard, bản build số ${{ github.run_number }}.
+            Tải trên điện thoại: https://github.com/${{ github.repository }}/releases/latest/download/xedap.apk
+          files: xedap.apk
+          make_latest: true

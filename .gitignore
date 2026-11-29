@@ -12,3 +12,9 @@ Thumbs.db
 desktop.ini
 *.tmp
 *.bak
+
+# Android
+.gradle/
+local.properties
+.idea/
+*.apk
