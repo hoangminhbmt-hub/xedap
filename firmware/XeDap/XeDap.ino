@@ -1,5 +1,5 @@
 /*
- * XeDap Guard v4.0 - Báo mất xe đạp qua Bluetooth LE (ESP32-C3) - bật/tắt bằng công tắc
+ * XeDap Guard v4.1 - Báo mất xe đạp qua Bluetooth LE (ESP32-C3) - bật/tắt bằng công tắc
  *
  * Phần cứng (mọi dây nằm ở MỘT hàng chân của ESP32-C3 SuperMini: 5V GND 3V3 4 3 2 1 0)
  *   4 viên pin sạc NiMH 1.2V : (+) → CÔNG TẮC → 5V, (−) → GND
@@ -9,6 +9,9 @@
  *                               INT, XDA, XCL, AD0 bỏ trống. GPIO1, GPIO2 bỏ trống.
  *                               (bản v3 nối INT→GPIO1 để lắc dậy; dây đó còn nối cũng không sao)
  *                               (lỡ đảo SDA/SCL hoặc AD0 lên 3V3 thì firmware vẫn tự nhận ra)
+ *   Hoặc pin 5V (sạc dự phòng, pin bơm xe) cắm cáp vào cổng USB-C, app gửi "SRC:USB":
+ *     chân 5V chỉ ~4.5-4.7V (đi-ốt trên mạch), không đo được % -> bỏ cờ pin yếu và ngưỡng tắt 4.2V
+ *     (cục pin tự có mạch bảo vệ).
  *   Không đèn, không còi: mọi báo động nằm trên điện thoại (xedap.html).
  * Board    : ESP32C3 Dev Module, Arduino-ESP32 core >= 3.0, USB CDC On Boot: Enabled
  * Thư viện  : NimBLE-Arduino >= 2.1 (h2zero)
@@ -18,7 +21,7 @@
  *   - Lệnh SLEEP từ app (nút "Tắt xe từ xa").
  *   - Lưới an toàn khi quên tắt công tắc: không ai kết nối & không canh 5 phút,
  *     hoặc đang canh mà mất kết nối 10 phút. Còn điện thoại kết nối thì không tự ngủ.
- *   - Pin cạn (< 4.2V).
+ *   - Pin cạn (< 4.2V, chỉ khi dùng 4 pin NiMH).
  *
  * Gói trạng thái (notify, 1 giây/lần): "<pin %>,<pin mV>,<rssi>,<cờ>,<rung>,<canh>"
  *   vd "87,5400,-62,-,12,A"   pin % = -1 khi không lắp cầu chia
@@ -26,7 +29,8 @@
  *       'N' không thấy cảm biến rung -> không phát hiện được rung
  *   rung: độ rung mạnh nhất trong giây vừa qua, đơn vị 10 mg (0-99), 0 = xe đứng yên
  *   canh: 'D' không canh, 'A' đang canh
- * Lệnh (write): "ARM", "DISARM", "SLEEP", "VIB:5", "PIN:654321", "UNPAIR"
+ * Lệnh (write): "ARM", "DISARM", "SLEEP", "VIB:5", "PIN:654321", "UNPAIR",
+ *               "SRC:USB" / "SRC:NIMH" (loại nguồn, lưu NVS)
  */
 #include <Arduino.h>
 #include <Wire.h>
@@ -91,6 +95,7 @@ uint8_t vibLevel = 0;
 
 bool armed = false;         // đang canh (không lưu: bật công tắc luôn bắt đầu không canh)
 uint8_t vibTh = 5;          // ngưỡng rung do app đặt (chỉ lưu lại, app tự báo động)
+bool usbPower = false;      // nguồn 5V qua USB (app gửi SRC:USB, lưu NVS): không báo pin yếu / pin cạn
 uint32_t idleSince = 0;     // lần cuối có kết nối (để tự ngủ)
 
 // =====================================================================
@@ -353,6 +358,16 @@ void handleCommand(char* c) {
       prefs.end();
       NimBLEDevice::setSecurityPasskey(pairPin);
     }
+  } else if (!strncmp(c, "SRC:", 4)) {
+    bool usb = !strcmp(c + 4, "USB");
+    if (usb != usbPower) {
+      usbPower = usb;
+      emptyCount = 0;
+      prefs.begin("xedap", false);
+      prefs.putBool("usb", usbPower);
+      prefs.end();
+      Serial.printf("Loai nguon: %s\n", usbPower ? "pin 5V qua USB" : "4 pin NiMH");
+    }
   } else if (!strcmp(c, "UNPAIR")) {
     // Xoá mọi thiết bị đã ghép, điện thoại hiện tại cũng phải ghép lại
     NimBLEDevice::deleteAllBonds();
@@ -369,9 +384,11 @@ uint32_t idleLimitMs() { return armed ? ARMED_LOST_SLEEP_MS : IDLE_SLEEP_MS; }
 
 void printStatusLine(uint32_t now, bool connected) {
   long left = ((long)idleLimitMs() - (long)(now - idleSince)) / 1000;
-  Serial.printf("[TT] Pin %u mV (%d%%) | cam bien: %s (0x%02X, WHO=0x%02X%s) | canh: %s | "
+  if (usbPower) Serial.printf("[TT] Nguon USB %u mV", vbatMv);
+  else Serial.printf("[TT] Pin %u mV (%d%%)", vbatMv, batteryPercent(vbatMv));
+  Serial.printf(" | cam bien: %s (0x%02X, WHO=0x%02X%s) | canh: %s | "
                 "ket noi: %s | rung: %u",
-                vbatMv, batteryPercent(vbatMv), mpuName(), mpuAddr, mpuWho,
+                mpuName(), mpuAddr, mpuWho,
                 i2cSwapped ? ", SDA/SCL bi dao" : "", armed ? "BAT" : "tat",
                 connected ? (bleAuthed ? "co" : "chua ghep doi") : "khong", vibLevel);
   if (connected) Serial.print(" | khong tu ngu");
@@ -402,10 +419,12 @@ void slowTasks() {
 
   vbatMv = readVbatMv();
   bool wired = vbatMv >= VBAT_NONE_MV;
-  char flag = (wired && vbatMv < VBAT_LOW_MV) ? 'L' : (mpuOk ? '-' : 'N');
+  // Nguồn USB: luôn ra ~5V tới lúc cục pin tự ngắt -> không có pin yếu / pin cạn để báo
+  bool nimh = wired && !usbPower;
+  char flag = (nimh && vbatMv < VBAT_LOW_MV) ? 'L' : (mpuOk ? '-' : 'N');
 
-  // Pin dưới 4.2V liên tục 10 giây -> báo điện thoại rồi ngủ hẳn
-  if (wired && vbatMv < VBAT_EMPTY_MV) {
+  // 4 pin NiMH dưới 4.2V liên tục 10 giây -> báo điện thoại rồi ngủ hẳn (chống xả hỏng pin)
+  if (nimh && vbatMv < VBAT_EMPTY_MV) {
     if (++emptyCount >= 10) {
       sendStatus('S');
       delay(1000);
@@ -461,21 +480,22 @@ void setup() {
 
   mpuOk = mpuFind() && mpuStartActive();
 
-  // Không khởi động khi pin đã cạn, tránh xả pin quá mức
-  vbatMv = readVbatMv();
-  if (vbatMv >= VBAT_NONE_MV && vbatMv < VBAT_EMPTY_MV) deepSleepForever();
-
   prefs.begin("xedap", true);
   pairPin = prefs.getUInt("pin", DEFAULT_PIN);
   vibTh = prefs.getUChar("vibTh", 5);
+  usbPower = prefs.getBool("usb", false);
   prefs.end();
+
+  // 4 pin NiMH: không khởi động khi pin đã cạn, tránh xả pin quá mức
+  vbatMv = readVbatMv();
+  if (!usbPower && vbatMv >= VBAT_NONE_MV && vbatMv < VBAT_EMPTY_MV) deepSleepForever();
 
   cmdQueue = xQueueCreate(4, sizeof(Cmd));
   setupBle();
   idleSince = millis();
 
-  Serial.printf("XeDap v4.0 san sang. Pin %u mV (%d%%), cam bien: %s, PIN ghep doi: %06lu\n",
-                vbatMv, batteryPercent(vbatMv), mpuName(), (unsigned long)pairPin);
+  Serial.printf("XeDap v4.1 san sang. %s %u mV, cam bien: %s, PIN ghep doi: %06lu\n",
+                usbPower ? "Nguon USB" : "Pin NiMH", vbatMv, mpuName(), (unsigned long)pairPin);
   if (mpuOk) {
     Serial.printf("  dia chi I2C 0x%02X, WHO_AM_I 0x%02X%s\n", mpuAddr, mpuWho,
                   i2cSwapped ? " - SDA/SCL dang bi DAO (van chay duoc)" : "");

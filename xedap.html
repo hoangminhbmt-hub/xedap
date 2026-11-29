@@ -94,7 +94,7 @@
       <summary>⚙️ Cài đặt</summary>
       <label><span>Loại nguồn trên xe</span>
         <select id="power"><option value="nimh">4 pin NiMH</option><option value="usb">Pin 5V qua USB</option></select></label>
-      <p class="hint">Pin 5V (sạc dự phòng, pin bơm xe) luôn ra 5V tới lúc gần hết nên mạch không đo được % – xem đèn trên cục pin. Vẫn báo "Pin cạn" khi điện áp tụt dưới 4.2V.</p>
+      <p class="hint">Pin 5V (sạc dự phòng, pin bơm xe) luôn ra 5V tới lúc gần hết nên mạch không đo được % – xem đèn trên cục pin. Chân 5V nằm sau đi-ốt trên mạch nên pin đầy cũng chỉ ~4,5–4,7V. Dưới 4,3V trang báo "Điện yếu". Chọn đúng loại nguồn để mạch (firmware v4.1) không tự tắt nhầm như pin NiMH cạn.</p>
       <hr style="border-color:#334155">
       <label><span>Cảnh báo sớm khi tín hiệu yếu hơn</span><b id="earlyVal"></b></label>
       <input id="early" type="range" min="-100" max="-60" step="1" style="width:100%">
@@ -179,16 +179,23 @@ $('vibTh').onchange = () => { if (chCmd) send('VIB:' + $('vibTh').value).catch(e
 // ---------- Loại nguồn: 4 pin NiMH (đo được %) hoặc pin 5V qua USB (chỉ xem điện áp) ----------
 let lastPct = null, lastMv = 0;  // số đo pin gần nhất, để vẽ lại khi đổi loại nguồn
 const usbPower = () => $('power').value === 'usb';
+const USB_WEAK_MV = 4300;  // nguồn USB tụt dưới mức này = cục pin sắp hết thật
 function showBattery() {
   const usb = usbPower();
   $('battBarWrap').style.display = usb ? 'none' : '';
   $('battNote').style.display = usb ? '' : 'none';
+  $('mBatt').style.color = '';
   if (lastPct === null) return;
   const v = (lastMv / 1000).toFixed(2) + 'V';
   if (lastPct < 0) {
     $('mBatt').textContent = 'Không đo';
+    $('battNote').textContent = 'nguồn USB · xem % trên đèn của cục pin';
   } else if (usb) {
-    $('mBatt').textContent = v;
+    // Chân 5V nằm sau đi-ốt trên mạch: pin đầy cũng chỉ ~4.5-4.7V, không đo được % của cục pin
+    const weak = lastMv < USB_WEAK_MV;
+    $('mBatt').textContent = weak ? 'Điện yếu' : 'Có điện ✓';
+    $('mBatt').style.color = weak ? 'var(--warn)' : '';
+    $('battNote').textContent = `${v} · pin đầy cũng chỉ ~4,5–4,7V · % xem trên đèn cục pin`;
   } else {
     $('mBatt').textContent = `${lastPct}% · ${v}`;
     $('battBar').style.width = lastPct + '%';
@@ -200,7 +207,10 @@ $('power').onchange = () => {
   saveSetting('power', $('power').value);
   log(usbPower() ? '🔋 Loại nguồn: pin 5V qua USB (không đo %)' : '🔋 Loại nguồn: 4 pin NiMH');
   showBattery();
+  if (chCmd) sendSrc().catch(e => log('Lỗi: ' + e.message));
 };
+// Báo mạch loại nguồn (firmware v4.1+): nguồn USB thì mạch bỏ ngưỡng tắt 4.2V của pin NiMH
+function sendSrc() { return send('SRC:' + (usbPower() ? 'USB' : 'NIMH')); }
 showBattery();
 
 // ---------- Vùng an toàn: bỏ qua rung khi chủ xe ở gần ----------
@@ -369,7 +379,8 @@ function onStatus(text) {
     setSupport(SUPPORT_OK, false);
     updateGuardText();
     log('Đã ghép đôi, đang nhận dữ liệu từ xe');
-    send('VIB:' + $('vibTh').value).catch(() => {});  // mạch dùng cùng ngưỡng rung với trang
+    send('VIB:' + $('vibTh').value)  // mạch dùng cùng ngưỡng rung với trang
+      .then(sendSrc).catch(() => {});  // và cùng loại nguồn
   }
   const [pct, mv, rssi, flag, vib, guardSt] = text.split(',');
 

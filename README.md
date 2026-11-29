@@ -1,4 +1,4 @@
-# XeDap Guard v4.0 – Báo mất xe đạp qua Bluetooth (ESP32-C3), bật/tắt bằng công tắc
+# XeDap Guard v4.1 – Báo mất xe đạp qua Bluetooth (ESP32-C3), bật/tắt bằng công tắc
 
 ESP32-C3 gắn trên xe đạp phát Bluetooth. Điện thoại kết nối và **báo động khi xe bị rung, ra xa hoặc mất kết nối**.
 Mạch **không có đèn, không có còi** (để trong hộp kín chống nước). Bật/tắt bằng **công tắc** ngắt điện hoàn toàn.
@@ -52,7 +52,7 @@ Pin (−) ──────────────┴────────�
 - **Cầu chia nối SAU công tắc** (phía chân 5V). Nối trước công tắc thì tắt công tắc cầu chia vẫn hao pin và đẩy điện vào IO0 khi mạch tắt.
 - **Tắt công tắc trước khi cắm USB** để nạp code (hoặc tháo pin).
 - Ép chặt bo MPU-6050 vào đáy hộp để cảm nhận đúng rung của xe.
-- Mạch bản v3 có dây **MPU INT → IO1** (để lắc xe đánh thức): bản v4.0 không dùng nữa, để nguyên cũng không sao.
+- Mạch bản v3 có dây **MPU INT → IO1** (để lắc xe đánh thức): từ bản v4.0 không dùng nữa, để nguyên cũng không sao.
 
 ### Dùng pin 5V (sạc dự phòng, pin bơm xe) thay cho 4 pin NiMH
 
@@ -60,9 +60,11 @@ Pin (−) ──────────────┴────────�
 - **Chỉ dùng cổng USB 5V.** KHÔNG nối vào cổng 12V hay kẹp bình của bộ kích điện xe máy – cháy mạch ngay.
 - Chọn loại pin **không tự tắt** khi dòng nhỏ: mạch chỉ dùng ~20 mA, nhiều sạc dự phòng tự ngắt ở dòng này → điện thoại báo "Mất kết nối" giả.
   Thử: bật canh, để yên 15–20 phút xem có mất kết nối không.
-- Cầu chia đo pin không bắt buộc (lắp thì trang hiện điện áp ~5V).
+- Cầu chia đo pin không bắt buộc. Lắp thì trang đo được điện áp, nhưng chỉ **~4,5–4,7V dù pin đầy**: trên mạch SuperMini có đi-ốt giữa cổng USB và chân 5V, sụt ~0,3–0,5V. Đó là bình thường.
 - Trên trang web: **⚙️ Cài đặt → Loại nguồn trên xe → Pin 5V qua USB**. Pin này luôn ra 5V tới lúc gần hết nên mạch không đo được %:
-  trang chỉ hiện điện áp, không báo "Pin yếu" (xem đèn trên cục pin); vẫn báo "Pin cạn" khi điện áp tụt dưới 4.2V.
+  ô pin hiện **"Có điện ✓"** (dưới 4,3V: **"Điện yếu"**, cục pin sắp hết thật) kèm điện áp; % xem trên đèn của cục pin.
+- Trang tự báo loại nguồn cho mạch mỗi lần kết nối (lệnh `SRC:USB`, mạch nhớ lại). Với nguồn USB, firmware v4.1 **bỏ ngưỡng tắt 4,2V**
+  của pin NiMH – nếu không, sụt áp lúc phát Bluetooth có thể làm mạch tự tắt nhầm giữa lúc đang canh.
 - Không cần tháo pin hay tắt công tắc khi nạp code: rút cáp pin, cắm cáp máy tính vào.
 
 ## Nạp firmware
@@ -72,7 +74,7 @@ Pin (−) ──────────────┴────────�
    Để **Erase All Flash Before Sketch Upload: Disabled** thì mạch giữ mã PIN và điện thoại đã ghép.
 3. Mở `XeDap.ino`, **đổi `DEFAULT_PIN = 123456`** thành mã của bạn, rồi nạp.
    Không thấy cổng / `Failed to connect` (mạch đang ngủ): giữ **BOOT**, bấm-thả **RST**, thả BOOT, nạp lại, xong bấm RST.
-4. Serial Monitor 115200 (mạch chờ 2 giây cho Serial Monitor kết nối) in: `XeDap v4.0 san sang. ... cam bien: MPU-6050 ...`, rồi cứ 5 giây một dòng `[TT]` (pin, cảm biến, canh, kết nối, còn bao lâu tự ngủ).
+4. Serial Monitor 115200 (mạch chờ 2 giây cho Serial Monitor kết nối) in: `XeDap v4.1 san sang. ... cam bien: MPU-6050 ...`, rồi cứ 5 giây một dòng `[TT]` (pin, cảm biến, canh, kết nối, còn bao lâu tự ngủ).
    - `KHONG THAY`: mạch không thấy cảm biến → **không báo được khi xe bị rung** (vẫn báo ra xa, mất kết nối). Kiểm tra VCC→3V3, GND, SCL→IO4, SDA→IO3, mối hàn.
      Mạch tự dò lại mỗi 5 giây: dây tiếp xúc lại thì in `Da tim lai cam bien`, không cần rút điện.
    - `Mat ket noi cam bien rung (long day?)`: đang chạy thì cảm biến tuột → dây lỏng. **Hàn chết 4 dây**, đừng dùng dây cắm trên xe đạp.
@@ -104,8 +106,9 @@ Mạch không tự báo động được: **chỉ khi trang này đang mở và 
 | Đang canh nhưng mất kết nối quá 10 phút (ra ngoài tầm, tắt trang) | Tự ngủ và **tắt canh** để khỏi hết pin. 10 phút đầu vẫn chờ điện thoại kết nối lại |
 | Mạch đã ngủ | Chỉ chạy lại khi **tắt công tắc rồi bật lại** |
 | Không thấy cảm biến rung | Trang hiện cảnh báo vàng: không báo được khi xe bị rung |
-| Pin ≤ 20% | Báo "Pin yếu" |
-| Pin < 4.2V | Báo "Pin cạn", ngủ hẳn – sạc pin rồi lắp lại |
+| 4 pin NiMH ≤ 20% | Báo "Pin yếu" |
+| 4 pin NiMH < 4.2V | Báo "Pin cạn", ngủ hẳn – sạc pin rồi lắp lại |
+| Pin 5V qua USB dưới 4,3V ở chân 5V | Trang báo "Điện yếu" (cục pin sắp hết). Mạch không tự tắt – cục pin tự ngắt khi cạn |
 
 **Ngưỡng rung để báo** chỉnh trong **Cài đặt** (1 mức = 10 mg): số **càng lớn** thì xe **càng phải rung mạnh** mới báo. Thường đặt 5–8. Lắc thử xe, xem ô "Cảm biến rung" để chọn.
 
@@ -128,7 +131,7 @@ Service `6e7a1001-3c2b-4b8e-9a1f-58c5e1a0b001` – yêu cầu ghép đôi PIN + 
 | Đặc tính | UUID | Kiểu | Nội dung |
 |---|---|---|---|
 | Trạng thái | `6e7a1002-…` | Notify 1 giây/lần | `pin%,mV,rssi,cờ,rung,canh` vd `87,5400,-62,-,12,A` (cờ: `-` bình thường, `L` pin yếu, `S` pin cạn, `Z` sắp ngủ, `N` không thấy cảm biến rung; rung: 0–99, đơn vị 10 mg; canh: `D`/`A`) |
-| Lệnh | `6e7a1003-…` | Write | `ARM`, `DISARM`, `SLEEP`, `VIB:5`, `PIN:654321`, `UNPAIR` |
+| Lệnh | `6e7a1003-…` | Write | `ARM`, `DISARM`, `SLEEP`, `VIB:5`, `PIN:654321`, `UNPAIR`, `SRC:USB` / `SRC:NIMH` (loại nguồn, mạch nhớ lại) |
 
 ## Giới hạn
 
