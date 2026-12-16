@@ -22,6 +22,7 @@ import android.os.ParcelUuid
 import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
+import android.telephony.SmsManager
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -130,7 +131,37 @@ class MainActivity : FlutterActivity() {
             "btPerm" to hasBtPermissions(),
             "btOn" to (adapter()?.isEnabled == true),
             "log" to (s?.logLines?.take(40)?.toList() ?: emptyList<String>()),
+            "guardVoice" to prefs.guardVoice,
+            "armAway" to prefs.armAway,
+            "parkLat" to (if (prefs.parkTime > 0) prefs.parkLat else null),
+            "parkLng" to (if (prefs.parkTime > 0) prefs.parkLng else null),
+            "parkTime" to (if (prefs.parkTime > 0) prefs.parkTime else null),
         )
+    }
+
+    private var crashSiren: Siren? = null
+
+    /** Gửi SMS tới từng số (tin dài tự chia nhỏ). Trả về số tin gửi được. */
+    private fun sendSms(numbers: List<String>, text: String): Int {
+        if (!granted(Manifest.permission.SEND_SMS)) return 0
+        val sm: SmsManager = if (Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java)
+        else @Suppress("DEPRECATION") SmsManager.getDefault()
+        var ok = 0
+        for (n in numbers.map { it.trim() }.filter { it.isNotEmpty() }) {
+            try {
+                sm.sendMultipartTextMessage(n, null, sm.divideMessage(text), null, null)
+                ok++
+            } catch (e: Exception) { }
+        }
+        return ok
+    }
+
+    private fun callNumber(n: String): Boolean = try {
+        val action = if (granted(Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        startActivity(Intent(action, Uri.parse("tel:${n.trim()}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: Exception) {
+        false
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
@@ -151,7 +182,52 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "stop" -> { s?.stopGuardService(); result.success(null) }
-            "setGuard" -> result.success(s?.setGuard(call.arguments as Boolean) ?: false)
+            "setGuard" -> result.success(
+                s?.setGuard(
+                    call.argument<Boolean>("on") ?: false,
+                    quiet = call.argument<Boolean>("quiet") ?: false,
+                    savePark = call.argument<Boolean>("savePark") ?: true,
+                ) ?: false
+            )
+            "armAway" -> {
+                prefs.armAway = call.arguments as Boolean
+                if (prefs.armAway && s == null && hasBtPermissions() && prefs.deviceAddr.isNotEmpty()) {
+                    prefs.stopped = false
+                    GuardService.start(this)
+                }
+                schedulePush()
+                result.success(null)
+            }
+            "setPark" -> {
+                prefs.setPark(call.argument<Double>("lat") ?: 0.0, call.argument<Double>("lng") ?: 0.0)
+                schedulePush()
+                result.success(null)
+            }
+            "events" -> result.success(GuardService.readEvents(this))
+            "clearEvents" -> { GuardService.clearEvents(this); result.success(null) }
+            "askPerms" -> {
+                val list = (call.arguments as List<*>).filterIsInstance<String>()
+                val missing = list.filterNot(::granted)
+                if (missing.isEmpty()) { result.success(true); return }
+                permResult?.success(false)
+                permResult = result
+                permCheck = list
+                requestPermissions(missing.toTypedArray(), 4711)
+            }
+            "sendSms" -> result.success(
+                sendSms((call.argument<List<*>>("numbers") ?: emptyList<String>()).filterIsInstance<String>(),
+                    call.argument<String>("text") ?: "")
+            )
+            "call" -> result.success(callNumber(call.arguments as String))
+            "crashSiren" -> {
+                if (call.arguments as Boolean) {
+                    if (crashSiren == null) crashSiren = Siren(this).also { it.start() }
+                } else {
+                    crashSiren?.stop()
+                    crashSiren = null
+                }
+                result.success(null)
+            }
             "mute" -> { s?.mute(); result.success(null) }
             "testSiren" -> { s?.testSiren() ?: Siren(this).start(3000); result.success(null) }
             "sleepBike" -> { s?.sleepBike(); result.success(null) }
@@ -171,6 +247,7 @@ class MainActivity : FlutterActivity() {
                 call.argument<Boolean>("zoneOn")?.let { prefs.zoneOn = it }
                 call.argument<Int>("zone")?.let { prefs.zone = it }
                 call.argument<Boolean>("usb")?.let { prefs.usbPower = it }
+                call.argument<Boolean>("guardVoice")?.let { prefs.guardVoice = it }
                 if (call.hasArgument("vibTh") || call.hasArgument("usb")) s?.sendSettings()
                 schedulePush()
                 result.success(null)
@@ -256,15 +333,19 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS)
         val missing = need.filterNot(::granted)
         if (missing.isEmpty()) { result.success(true); return }
-        permResult?.success(hasBtPermissions())
+        permResult?.success(false)
         permResult = result
+        permCheck = btPerms()
         requestPermissions(missing.toTypedArray(), 4711)
     }
+
+    /** Các quyền phải có đủ thì lần xin quyền đang chờ mới tính là thành công */
+    private var permCheck: List<String> = emptyList()
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
         if (code == 4711) {
-            permResult?.success(hasBtPermissions())
+            permResult?.success(permCheck.all(::granted))
             permResult = null
             schedulePush()
         }

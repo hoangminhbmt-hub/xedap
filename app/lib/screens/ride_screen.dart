@@ -4,11 +4,13 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../format.dart';
+import '../guard.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../sharing.dart';
 import '../storage.dart';
 import '../tracker.dart';
+import '../voice.dart';
 import '../widgets.dart';
 import 'share_screen.dart';
 import 'summary_screen.dart';
@@ -63,7 +65,57 @@ class _RideScreenState extends State<RideScreen> {
     }
     await RideStore.save(ride);
     if (!mounted) return;
+    final g = Guard.i;
+    if (g.running && g.hasBike) await _askGuard(ride);
+    if (!mounted) return;
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => SummaryScreen(ride)));
+  }
+
+  /// Kết thúc chuyến: hỏi có bật canh xe không. Lưu điểm cuối chuyến làm vị trí đỗ.
+  Future<void> _askGuard(Ride ride) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kPanel,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const ListTile(
+            title: Text('Bật canh xe?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+            subtitle: Text('Vị trí cuối chuyến được lưu làm chỗ đỗ xe.'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.lock, color: Color(0xFF2ECC71)),
+            title: const Text('Bật canh ngay'),
+            onTap: () => Navigator.pop(c, 'now'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.directions_walk, color: kAccent),
+            title: const Text('Tự bật khi tôi đi xa xe'),
+            subtitle: const Text('Ra khỏi vùng an toàn (~5 m) là tự bật, kể cả khi tắt màn hình'),
+            onTap: () => Navigator.pop(c, 'away'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.close),
+            title: const Text('Không'),
+            onTap: () => Navigator.pop(c, 'no'),
+          ),
+        ]),
+      ),
+    );
+    final g = Guard.i;
+    if (choice == 'now' || choice == 'away') {
+      final p = ride.points.last;
+      await g.setPark(p.lat, p.lng);
+    }
+    if (choice == 'now') {
+      if (await g.setGuard(true, quiet: true, savePark: false)) {
+        Voice.say('Đã bật canh xe.');
+      } else {
+        _snack('Chưa kết nối với xe – bật công tắc xe rồi bật canh ở tab Canh xe.');
+      }
+    } else if (choice == 'away') {
+      await g.armAway(true);
+      Voice.say('Khi bạn rời xa xe, ứng dụng sẽ tự bật canh.');
+    }
   }
 
   Future<void> _shareLast() async {
@@ -114,7 +166,7 @@ class _RideScreenState extends State<RideScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([t, AppSettings.i]),
+      listenable: Listenable.merge([t, AppSettings.i, Guard.i]),
       builder: (context, _) {
         final s = AppSettings.i;
         final route = t.points.map((p) => p.latLng).toList();
@@ -163,13 +215,23 @@ class _RideScreenState extends State<RideScreen> {
                 Positioned(
                   top: 12,
                   left: 12,
-                  child: _Badge(t.active
-                      ? (t.state == TrackState.paused
-                          ? 'Đã tạm dừng'
-                          : t.autoPaused
-                              ? 'Tự tạm dừng'
-                              : '● Đang ghi')
-                      : s.mode.label),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    _Badge(t.active
+                        ? (t.state == TrackState.paused
+                            ? 'Đã tạm dừng'
+                            : t.autoPaused
+                                ? 'Tự tạm dừng'
+                                : '● Đang ghi')
+                        : s.mode.label),
+                    if (Guard.i.bikePower != null) ...[
+                      const SizedBox(height: 6),
+                      _Badge('🔋 ${Guard.i.bikePower}'),
+                    ],
+                    if (Guard.i.guard) ...[
+                      const SizedBox(height: 6),
+                      const _Badge('🔒 Đang canh xe'),
+                    ],
+                  ]),
                 ),
                 Positioned(
                   top: 12,

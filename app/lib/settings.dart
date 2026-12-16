@@ -22,6 +22,15 @@ class AppSettings extends ChangeNotifier {
   bool hydrate = true;
   bool keepScreenOn = true;
 
+  // Phát hiện té ngã
+  bool crashOn = true;
+  int crashSens = 1; // 0 thấp, 1 vừa, 2 cao
+  List<String> contacts = [];
+  bool autoCall = false;
+
+  /// Ngưỡng va chạm (g) theo độ nhạy
+  double get crashG => const [5.0, 4.0, 3.0][crashSens.clamp(0, 2)];
+
   double get limit => mode == VehicleMode.bike ? bikeLimit : motoLimit;
   set limit(double v) => mode == VehicleMode.bike ? bikeLimit = v : motoLimit = v;
 
@@ -44,6 +53,10 @@ class AppSettings extends ChangeNotifier {
       autoPause = p.getBool('autoPause') ?? autoPause;
       hydrate = p.getBool('hydrate') ?? hydrate;
       keepScreenOn = p.getBool('keepScreenOn') ?? keepScreenOn;
+      crashOn = p.getBool('crashOn') ?? crashOn;
+      crashSens = p.getInt('crashSens') ?? crashSens;
+      contacts = p.getStringList('contacts') ?? contacts;
+      autoCall = p.getBool('autoCall') ?? autoCall;
     } catch (_) {}
   }
 
@@ -64,6 +77,10 @@ class AppSettings extends ChangeNotifier {
       p.setBool('autoPause', autoPause);
       p.setBool('hydrate', hydrate);
       p.setBool('keepScreenOn', keepScreenOn);
+      p.setBool('crashOn', crashOn);
+      p.setInt('crashSens', crashSens);
+      p.setStringList('contacts', contacts);
+      p.setBool('autoCall', autoCall);
     }
     notifyListeners();
   }

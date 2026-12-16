@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../guard.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../sharing.dart';
@@ -25,6 +26,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) setState(() => _hasVi = v);
     });
   }
+
+  late final _phones = [
+    for (var i = 0; i < 3; i++)
+      TextEditingController(
+          text: i < AppSettings.i.contacts.length ? AppSettings.i.contacts[i] : ''),
+  ];
+
+  @override
+  void dispose() {
+    for (final c in _phones) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _saveContacts() => AppSettings.i.update((x) => x.contacts =
+      _phones.map((c) => c.text.trim()).where((t) => t.isNotEmpty).toList());
+
+  void _snack(String m) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _demo() async {
     final c = Tracker.i.current;
@@ -184,6 +205,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: const Text('Tắt đi để tiết kiệm pin; ứng dụng vẫn ghi khi tắt màn hình'),
               value: s.keepScreenOn,
               onChanged: (v) => s.update((x) => x.keepScreenOn = v),
+            ),
+            _head('Phát hiện té ngã'),
+            SwitchListTile(
+              title: const Text('Bật phát hiện té ngã khi đang ghi chuyến'),
+              subtitle: const Text('Va mạnh rồi dừng hẳn: đếm ngược 30 giây, không huỷ thì tự nhắn tin '
+                  'vị trí cho người thân'),
+              value: s.crashOn,
+              onChanged: (v) => s.update((x) => x.crashOn = v),
+            ),
+            ListTile(
+              title: const Text('Độ nhạy'),
+              trailing: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('Thấp')),
+                  ButtonSegment(value: 1, label: Text('Vừa')),
+                  ButtonSegment(value: 2, label: Text('Cao')),
+                ],
+                selected: {s.crashSens},
+                onSelectionChanged: (v) => s.update((x) => x.crashSens = v.first),
+              ),
+            ),
+            for (var i = 0; i < 3; i++)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: TextField(
+                  controller: _phones[i],
+                  keyboardType: TextInputType.phone,
+                  decoration: InputDecoration(
+                    labelText: 'Số người thân ${i + 1}${i == 0 ? ' (gọi khi bật tự gọi)' : ''}',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (_) => _saveContacts(),
+                ),
+              ),
+            SwitchListTile(
+              title: const Text('Tự gọi người thân 1 sau khi nhắn tin'),
+              subtitle: const Text('Chỉ gọi được khi ứng dụng đang mở trên màn hình'),
+              value: s.autoCall,
+              onChanged: (v) async {
+                s.update((x) => x.autoCall = v);
+                if (v) await Guard.askPerms(['android.permission.CALL_PHONE']);
+              },
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Wrap(spacing: 8, children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final ok = await Guard.askPerms(['android.permission.SEND_SMS']);
+                    _snack(ok
+                        ? 'Đã cho phép gửi tin nhắn.'
+                        : 'Chưa có quyền gửi SMS – khi té ngã sẽ chỉ mở bảng chia sẻ vị trí.');
+                  },
+                  icon: const Icon(Icons.sms_outlined),
+                  label: const Text('Cho phép gửi SMS'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: Tracker.i.testCrash,
+                  icon: const Icon(Icons.science_outlined),
+                  label: const Text('Thử cảnh báo'),
+                ),
+              ]),
             ),
             _head('Thử nghiệm'),
             ListTile(

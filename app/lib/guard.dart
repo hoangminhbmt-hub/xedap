@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -78,7 +80,45 @@ class Guard extends ChangeNotifier {
   Future<bool> askPermissions() async => await _call<bool>('askPermissions') ?? false;
   Future<bool> start() async => await _call<bool>('start') ?? false;
   Future<void> stop() => _call('stop');
-  Future<bool> setGuard(bool on) async => await _call<bool>('setGuard', on) ?? false;
+  Future<bool> setGuard(bool on, {bool quiet = false, bool savePark = true}) async =>
+      await _call<bool>('setGuard', {'on': on, 'quiet': quiet, 'savePark': savePark}) ?? false;
+  Future<void> armAway(bool on) => _call('armAway', on);
+  Future<void> setPark(double lat, double lng) => _call('setPark', {'lat': lat, 'lng': lng});
+  Future<List<Map<String, dynamic>>> events() async {
+    final l = (await _call<List>('events')) ?? [];
+    final out = <Map<String, dynamic>>[];
+    for (final e in l) {
+      try {
+        out.add(Map<String, dynamic>.from(jsonDecode(e as String) as Map));
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  Future<void> clearEvents() => _call('clearEvents');
+
+  bool get guardVoice => s['guardVoice'] ?? true;
+  bool get armingAway => s['armAway'] == true;
+  double? get parkLat => (s['parkLat'] as num?)?.toDouble();
+  double? get parkLng => (s['parkLng'] as num?)?.toDouble();
+  DateTime? get parkTime =>
+      s['parkTime'] == null ? null : DateTime.fromMillisecondsSinceEpoch(s['parkTime'] as int);
+
+  /// Chuỗi ngắn về nguồn điện của mạch trên xe (null nếu chưa kết nối)
+  String? get bikePower {
+    if (!linked || pct == null || mv == null) return null;
+    if (pct! < 0) return 'Xe: đã kết nối';
+    if (usb) return mv! < 4300 ? 'Xe: điện yếu' : 'Xe: có điện ✓';
+    return 'Pin xe ${pct!}%';
+  }
+
+  // ---- Té ngã: quyền, SMS, gọi, còi ----
+  static Future<bool> askPerms(List<String> perms) async =>
+      await _call<bool>('askPerms', perms) ?? false;
+  static Future<int> sendSms(List<String> numbers, String text) async =>
+      await _call<int>('sendSms', {'numbers': numbers, 'text': text}) ?? 0;
+  static Future<bool> callNumber(String n) async => await _call<bool>('call', n) ?? false;
+  static Future<void> crashSiren(bool on) => _call('crashSiren', on);
   Future<void> mute() => _call('mute');
   Future<void> testSiren() => _call('testSiren');
   Future<void> sleepBike() => _call('sleepBike');

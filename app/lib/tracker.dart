@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'format.dart';
+import 'guard.dart';
 import 'models.dart';
 import 'settings.dart';
 import 'voice.dart';
@@ -99,10 +102,74 @@ class Tracker extends ChangeNotifier {
     ).listen(_onPos, onError: (_) {});
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
 
-    Voice.say('Bắt đầu hành trình ${s.mode.label.toLowerCase()}. Chúc bạn thượng lộ bình an.');
+    // Đang canh xe thì tự tắt canh trước khi đi
+    var intro = '';
+    final g = Guard.i;
+    if (g.armingAway) g.armAway(false);
+    if (g.guard && g.linked) {
+      await g.setGuard(false, quiet: true);
+      intro = 'Đã tắt canh xe. ';
+    }
+
+    _impactAt = null;
+    _speeds.clear();
+    if (s.crashOn) {
+      _acc = accelerometerEventStream(samplingPeriod: SensorInterval.gameInterval)
+          .listen(_onAcc, onError: (_) {});
+    }
+
+    Voice.say('${intro}Bắt đầu hành trình ${s.mode.label.toLowerCase()}. Chúc bạn thượng lộ bình an.');
     notifyListeners();
     return null;
   }
+
+  // ---------------- Phát hiện té ngã ----------------
+  /// Tăng mỗi lần phát hiện té ngã; giao diện nghe để mở màn hình đếm ngược.
+  final crash = ValueNotifier<int>(0);
+  bool crashActive = false;
+  StreamSubscription<AccelerometerEvent>? _acc;
+  DateTime? _impactAt;
+  final _speeds = <(DateTime, double)>[];
+
+  double _recentMaxKmh() {
+    final from = DateTime.now().subtract(const Duration(seconds: 8));
+    var m = 0.0;
+    for (final (t, v) in _speeds) {
+      if (t.isAfter(from) && v > m) m = v;
+    }
+    return m;
+  }
+
+  void _onAcc(AccelerometerEvent e) {
+    if (state != TrackState.running || _impactAt != null || crashActive) return;
+    final g = sqrt(e.x * e.x + e.y * e.y + e.z * e.z) / 9.81;
+    if (g >= AppSettings.i.crashG && _recentMaxKmh() >= 10) {
+      _impactAt = DateTime.now();
+    }
+  }
+
+  void _checkCrash(DateTime now) {
+    final at = _impactAt;
+    if (at == null) return;
+    final dt = now.difference(at).inSeconds;
+    if (dt >= 4 && curKmh < 3) {
+      _impactAt = null;
+      crashActive = true;
+      crashIsTest = false;
+      crash.value++;
+    } else if (dt > 15) {
+      _impactAt = null; // va mạnh nhưng vẫn chạy tiếp: ổ gà, xóc
+    }
+  }
+
+  /// Thử màn hình cảnh báo té ngã (không gửi tin).
+  void testCrash() {
+    crashActive = true;
+    crashIsTest = true;
+    crash.value++;
+  }
+
+  bool crashIsTest = false;
 
   void pause() {
     if (state != TrackState.running) return;
@@ -127,8 +194,11 @@ class Tracker extends ChangeNotifier {
     _tick();
     _sub?.cancel();
     _timer?.cancel();
+    _acc?.cancel();
     _sub = null;
     _timer = null;
+    _acc = null;
+    _impactAt = null;
     WakelockPlus.disable();
     state = TrackState.idle;
     curKmh = 0;
@@ -162,6 +232,7 @@ class Tracker extends ChangeNotifier {
 
     // Mất tín hiệu GPS quá 5 giây: coi như tốc độ bằng 0.
     if (_lastFix != null && now.difference(_lastFix!).inSeconds > 5) curKmh = 0;
+    _checkCrash(now);
 
     final s = AppSettings.i;
     if (!s.announceByKm && movingSec >= _nextAnnounce) {
@@ -217,6 +288,10 @@ class Tracker extends ChangeNotifier {
     }
     _last = p;
     curKmh = kmh;
+    _speeds.add((now, kmh));
+    while (_speeds.isNotEmpty && now.difference(_speeds.first.$1).inSeconds > 15) {
+      _speeds.removeAt(0);
+    }
     if (p.accuracy < 20 && kmh < 250 && kmh > maxKmh) maxKmh = kmh;
 
     if (kmh > 1.5) {

@@ -40,6 +40,35 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("usb", true)
         set(v) = sp.edit().putBoolean("usb", v).apply()
 
+    /** Đọc thông báo canh xe bằng giọng nói (qua tai nghe nếu đang kết nối) */
+    var guardVoice: Boolean
+        get() = sp.getBoolean("guardVoice", true)
+        set(v) = sp.edit().putBoolean("guardVoice", v).apply()
+
+    /** Chờ người dùng rời xa xe rồi tự bật canh (chọn sau khi kết thúc chuyến đi) */
+    var armAway: Boolean
+        get() = sp.getBoolean("armAway", false)
+        set(v) = sp.edit().putBoolean("armAway", v).apply()
+
+    /** Vị trí đỗ xe lần cuối (parkTime = 0: chưa có) */
+    var parkLat: Double
+        get() = java.lang.Double.longBitsToDouble(sp.getLong("parkLat", 0))
+        set(v) = sp.edit().putLong("parkLat", java.lang.Double.doubleToRawLongBits(v)).apply()
+
+    var parkLng: Double
+        get() = java.lang.Double.longBitsToDouble(sp.getLong("parkLng", 0))
+        set(v) = sp.edit().putLong("parkLng", java.lang.Double.doubleToRawLongBits(v)).apply()
+
+    var parkTime: Long
+        get() = sp.getLong("parkTime", 0)
+        set(v) = sp.edit().putLong("parkTime", v).apply()
+
+    fun setPark(lat: Double, lng: Double) {
+        parkLat = lat
+        parkLng = lng
+        parkTime = System.currentTimeMillis()
+    }
+
     /** Người dùng đã bấm "Dừng chạy nền" */
     var stopped: Boolean
         get() = sp.getBoolean("stopped", false)

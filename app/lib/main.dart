@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import 'guard.dart';
+import 'screens/crash_screen.dart';
 import 'screens/guard_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/ride_screen.dart';
 import 'screens/settings_screen.dart';
 import 'settings.dart';
+import 'tracker.dart';
 import 'voice.dart';
 import 'widgets.dart';
 
@@ -56,6 +58,17 @@ class _HomeState extends State<Home> {
     super.initState();
     Guard.i.openTab.addListener(_openTab);
     Guard.i.init();
+    Tracker.i.crash.addListener(_onCrash);
+  }
+
+  bool _crashOpen = false;
+
+  Future<void> _onCrash() async {
+    if (_crashOpen) return;
+    _crashOpen = true;
+    await Navigator.of(context).push(MaterialPageRoute(
+        fullscreenDialog: true, builder: (_) => CrashScreen(test: Tracker.i.crashIsTest)));
+    _crashOpen = false;
   }
 
   void _openTab() {

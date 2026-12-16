@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../format.dart';
 import '../guard.dart';
 import '../widgets.dart';
+import 'alarm_history_screen.dart';
+import 'find_bike_screen.dart';
 
 const _ok = Color(0xFF2ECC71);
 const _warn = Color(0xFFF39C12);
@@ -267,10 +270,51 @@ class _GuardScreenState extends State<GuardScreen> {
                 onChanged: (g.running && (g.linked || g.guard)) ? _setGuard : null,
               ),
             ]),
+            if (g.armingAway)
+              _card([
+                const Text('🚶 Đang chờ bạn rời xa xe để tự bật canh',
+                    style: TextStyle(fontWeight: FontWeight.w800, color: kAccent)),
+                const SizedBox(height: 4),
+                const Text('Ra khỏi vùng an toàn liên tục 5 giây là tự bật, kể cả khi tắt màn hình.',
+                    style: TextStyle(color: Colors.white70)),
+                TextButton(onPressed: () => g.armAway(false), child: const Text('Huỷ tự bật')),
+              ]),
             Opacity(
               opacity: g.linked ? 1 : 0.4,
               child: _card(_metrics()),
             ),
+            _card([
+              _h('Chỗ đỗ xe'),
+              const SizedBox(height: 6),
+              Text(
+                  g.parkTime == null
+                      ? 'Chưa có – vị trí được lưu khi bạn bật canh xe.'
+                      : 'Đỗ lúc ${two(g.parkTime!.hour)}:${two(g.parkTime!.minute)}, '
+                          '${two(g.parkTime!.day)}/${two(g.parkTime!.month)}',
+                  style: const TextStyle(color: Colors.white70)),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    onPressed: () => Navigator.of(context)
+                        .push(MaterialPageRoute(builder: (_) => const FindBikeScreen())),
+                    icon: const Icon(Icons.travel_explore),
+                    label: const Text('Tìm xe'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    onPressed: () => Navigator.of(context)
+                        .push(MaterialPageRoute(builder: (_) => const AlarmHistoryScreen())),
+                    icon: const Icon(Icons.history),
+                    label: const Text('Lịch sử báo động'),
+                  ),
+                ),
+              ]),
+            ]),
             _card([
               FilledButton.tonalIcon(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
@@ -366,6 +410,13 @@ class _GuardScreenState extends State<GuardScreen> {
     const note = TextStyle(color: Colors.white70);
     return [
       _h('Cài đặt canh xe'),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Đọc cảnh báo bằng giọng nói'),
+        subtitle: const Text('"Xe đang bị rung!", "Mất kết nối với xe!"... qua tai nghe, kể cả khi khoá máy'),
+        value: g.guardVoice,
+        onChanged: (v) => g.setPrefs({'guardVoice': v}),
+      ),
       const SizedBox(height: 8),
       const Text('Loại nguồn trên xe', style: note),
       RadioGroup<bool>(

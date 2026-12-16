@@ -1,5 +1,6 @@
 package vn.xedap.guard
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -18,14 +19,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.location.Location
+import android.location.LocationManager
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.speech.tts.TextToSpeech
+import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -63,6 +71,19 @@ class GuardService : Service() {
         fun start(ctx: Context) {
             val i = Intent(ctx, GuardService::class.java).setAction(ACTION_START)
             ctx.startForegroundService(i)
+        }
+
+        const val EVENTS_FILE = "guard_events.jsonl"
+
+        /** Lịch sử báo động, mới nhất trước (mỗi dòng một JSON) */
+        fun readEvents(ctx: Context): List<String> = try {
+            File(ctx.filesDir, EVENTS_FILE).readLines().filter { it.isNotBlank() }.reversed()
+        } catch (e: Exception) {
+            emptyList()
+        }
+
+        fun clearEvents(ctx: Context) {
+            try { File(ctx.filesDir, EVENTS_FILE).delete() } catch (e: Exception) { }
         }
     }
 
@@ -114,6 +135,10 @@ class GuardService : Service() {
     private var lostWhileGuard = false
     private val rssiHist = ArrayDeque<Int>()
     private var wakeLock: PowerManager.WakeLock? = null
+    private var awayCount = 0
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private val pendingSpeech = ArrayDeque<String>()
 
     private val nm by lazy { getSystemService(NotificationManager::class.java) }
 
@@ -124,6 +149,7 @@ class GuardService : Service() {
         instance = this
         prefs = Prefs(this)
         siren = Siren(this)
+        initTts()
         createChannels()
         registerReceiver(btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         handler.post(tick)
@@ -156,8 +182,83 @@ class GuardService : Service() {
         siren.stop()
         releaseWakeLock()
         nm.cancel(NOTIF_ALARM)
+        try { tts?.shutdown() } catch (e: Exception) { }
+        tts = null
         notifyUi()
         super.onDestroy()
+    }
+
+    // =====================================================================
+    //  Giọng nói tiếng Việt (phát qua tai nghe Bluetooth nếu đang kết nối)
+    // =====================================================================
+    private fun initTts() {
+        tts = TextToSpeech(this) { st ->
+            handler.post {
+                val t = tts ?: return@post
+                if (st == TextToSpeech.SUCCESS) {
+                    try {
+                        t.language = Locale("vi", "VN")
+                        t.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                    } catch (e: Exception) { }
+                    ttsReady = true
+                    while (pendingSpeech.isNotEmpty()) speak(pendingSpeech.removeFirst())
+                }
+            }
+        }
+    }
+
+    fun speak(text: String) {
+        if (!prefs.guardVoice) return
+        if (!ttsReady) {
+            if (pendingSpeech.size < 5) pendingSpeech.addLast(text)
+            return
+        }
+        try { tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "g${System.nanoTime()}") } catch (e: Exception) { }
+    }
+
+    // =====================================================================
+    //  Vị trí đỗ xe + lịch sử báo động
+    // =====================================================================
+    @SuppressLint("MissingPermission")
+    fun savePark() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val lm = getSystemService(LocationManager::class.java) ?: return
+        fun store(l: Location?) {
+            if (l == null) return
+            prefs.setPark(l.latitude, l.longitude)
+            notifyUi()
+        }
+        val last = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+            .mapNotNull { try { lm.getLastKnownLocation(it) } catch (e: Exception) { null } }
+            .maxByOrNull { it.time }
+        if (last != null && System.currentTimeMillis() - last.time < 120_000) store(last)
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                lm.getCurrentLocation(LocationManager.GPS_PROVIDER, null, mainExecutor) { l -> store(l ?: last) }
+            } catch (e: Exception) { store(last) }
+        } else {
+            store(last)
+        }
+    }
+
+    private fun addEvent(kind: String, title: String, msg: String) {
+        try {
+            val o = JSONObject()
+                .put("t", System.currentTimeMillis())
+                .put("k", kind)
+                .put("title", title)
+                .put("msg", msg)
+            if (prefs.parkTime > 0) o.put("lat", prefs.parkLat).put("lng", prefs.parkLng)
+            val f = File(filesDir, EVENTS_FILE)
+            f.appendText(o.toString() + "\n")
+            val lines = f.readLines()
+            if (lines.size > 300) f.writeText(lines.takeLast(200).joinToString("\n", postfix = "\n"))
+        } catch (e: Exception) { }
     }
 
     // =====================================================================
@@ -242,11 +343,13 @@ class GuardService : Service() {
     // =====================================================================
     //  Báo động / cảnh báo
     // =====================================================================
-    private fun raiseAlarm(title: String, msg: String) {
+    private fun raiseAlarm(title: String, msg: String, say: String? = null) {
         alarmTitle = title
         alarmMsg = msg
         siren.start()
         addLog("⚠️ $msg")
+        addEvent("alarm", title, msg)
+        speak(say ?: msg)
         val full = pi(13, Intent(this, AlarmActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), true)
         val n = Notification.Builder(this, CH_ALARM)
@@ -280,8 +383,11 @@ class GuardService : Service() {
         notifyUi()
     }
 
-    private fun warn(msg: String) {
+    /** Cảnh báo nhẹ. say: câu đọc qua tai nghe; event: ghi vào lịch sử báo động */
+    private fun warn(msg: String, say: String? = null, event: String? = null) {
         addLog("🔔 $msg")
+        if (say != null) speak(say)
+        if (event != null) addEvent(event, event, msg)
         siren.beep()
         val n = Notification.Builder(this, CH_WARN)
             .setSmallIcon(R.drawable.ic_stat)
@@ -297,7 +403,8 @@ class GuardService : Service() {
     private fun lostAlarm(reason: String) {
         if (lostAlarmed || manualClose || sleeping || !guard) return
         lostAlarmed = true
-        raiseAlarm("🚨 MẤT KẾT NỐI", "$reason Xe có thể đã bị dắt đi!")
+        raiseAlarm("🚨 MẤT KẾT NỐI", "$reason Xe có thể đã bị dắt đi!",
+            "Mất kết nối với xe! Xe có thể đã bị dắt đi!")
     }
 
     fun testSiren() {
@@ -324,11 +431,15 @@ class GuardService : Service() {
     //  Canh xe
     // =====================================================================
     /** Bật/tắt canh từ người dùng. Trả về false nếu chưa kết nối được để bật canh. */
-    fun setGuard(on: Boolean): Boolean {
+    fun setGuard(on: Boolean, quiet: Boolean = false, savePark: Boolean = true): Boolean {
         if (on && !linked) {
             warn("Chưa kết nối với xe – chưa bật canh được")
             return false
         }
+        prefs.armAway = false
+        awayCount = 0
+        if (on && savePark) savePark()
+        if (!quiet) speak(if (on) "Đã bật canh xe." else "Đã tắt canh xe.")
         setGuardLocal(on)
         weakCount = 0; earlyWarned = false; lostAlarmed = false
         vibWarnAt = 0; vibQuietUntil = 0
@@ -442,12 +553,26 @@ class GuardService : Service() {
             rssiAvg = rssiHist.average().roundToInt()
         }
 
+        // Tự bật canh khi người dùng rời xa xe (chọn sau khi kết thúc chuyến đi)
+        val avg = rssiAvg
+        if (prefs.armAway && !guard && !sleeping && avg != null && rssiHist.size >= 3) {
+            if (avg <= prefs.zone) {
+                if (++awayCount >= 5) {
+                    setGuard(true, quiet = true, savePark = false)
+                    addLog("🚶 Bạn đã rời xa xe – đã tự bật canh xe")
+                    speak("Bạn đã rời xa xe. Đã tự bật canh xe.")
+                }
+            } else {
+                awayCount = 0
+            }
+        }
+
         // Cảnh báo sớm: tín hiệu yếu liên tục vài giây khi đang canh
         val early = prefs.early
         if (guard && r != 0 && r <= early) {
             if (++weakCount >= Proto.EARLY_COUNT && !earlyWarned) {
                 earlyWarned = true
-                warn("Xe đang ra xa (tín hiệu $r dBm)")
+                warn("Xe đang ra xa (tín hiệu $r dBm)", "Chú ý! Xe đang ra xa!", "Xe ra xa")
             }
         } else {
             weakCount = 0
@@ -467,11 +592,12 @@ class GuardService : Service() {
                 if (vibWarnAt != 0L && now - vibWarnAt < Proto.VIB_WINDOW_MS) {
                     vibWarnAt = 0
                     vibQuietUntil = now + 30000  // không hú lặp lại mỗi giây
-                    raiseAlarm("🚨 BÁO ĐỘNG", "Xe đang bị di chuyển / rung mạnh (mức $v)!")
+                    raiseAlarm("🚨 BÁO ĐỘNG", "Xe đang bị di chuyển / rung mạnh (mức $v)!",
+                        "Báo động! Xe đang bị di chuyển!")
                 } else {
                     vibWarnAt = now
                     vibQuietUntil = now + 3000  // lần rung sau ít nhất 3 giây mới tính là lần 2
-                    warn("Xe bị rung (mức $v)")
+                    warn("Xe bị rung (mức $v)", "Chú ý! Xe đang bị rung!", "Xe bị rung")
                 }
             }
         }
@@ -489,11 +615,12 @@ class GuardService : Service() {
             }
             'L' -> if (!lowBattWarned && !prefs.usbPower) {
                 lowBattWarned = true
-                warn("Pin trên xe yếu, hãy sạc pin sớm")
+                warn("Pin trên xe yếu, hãy sạc pin sớm", "Pin trên xe yếu, hãy sạc pin sớm.")
             }
             'S' -> {
                 setGuardLocal(false)
-                raiseAlarm("🔋 PIN CẠN", "Pin trên xe đã cạn, thiết bị tắt để bảo vệ pin. Đã tự tắt canh xe để không báo nhầm.")
+                raiseAlarm("🔋 PIN CẠN", "Pin trên xe đã cạn, thiết bị tắt để bảo vệ pin. Đã tự tắt canh xe để không báo nhầm.",
+                    "Pin trên xe đã cạn. Đã tắt canh xe.")
             }
             '-' -> {
                 noSensorWarned = false
@@ -589,6 +716,11 @@ class GuardService : Service() {
         } else if (wasConnected) {
             addLog("Mất kết nối")
             if (guard) lostWhileGuard = true
+            if (prefs.armAway && !guard) {
+                prefs.armAway = false
+                warn("Mất kết nối trước khi kịp tự bật canh xe",
+                    "Mất kết nối với xe trước khi kịp bật canh. Hãy kiểm tra xe.")
+            }
             lostAlarm("Mất kết nối Bluetooth với xe.")
         }
         notifyUi(); updateNotification()
