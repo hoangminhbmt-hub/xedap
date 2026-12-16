@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'elevation.dart';
 import 'format.dart';
 import 'guard.dart';
 import 'models.dart';
@@ -31,7 +32,7 @@ class Tracker extends ChangeNotifier {
   DateTime? startTime;
 
   Position? _last;
-  double? _altRef;
+  final _elev = LiveElevation();
   DateTime? _lastTick, _slowSince, _lastFix;
   DateTime _lastSpeedWarn = DateTime(2000);
   double _nextAnnounce = 0;
@@ -127,7 +128,7 @@ class Tracker extends ChangeNotifier {
     distance = curKmh = maxKmh = elevGain = kcal = 0;
     _movingMs = 0;
     _last = null;
-    _altRef = null;
+    _elev.reset();
     _slowSince = null;
     autoPaused = false;
     startTime = _lastTick = DateTime.now();
@@ -259,7 +260,8 @@ class Tracker extends ChangeNotifier {
       start: startTime!,
       distanceM: distance,
       maxKmh: maxKmh,
-      elevGain: elevGain,
+      // Tính lại trên cả chuyến (làm mượt hai phía, chính xác hơn bản trực tiếp)
+      elevGain: points.length > 10 ? elevationGain(points.map((p) => p.alt)) : elevGain,
       kcal: kcal,
       movingSec: movingSec,
       elapsedSec: elapsedSec,
@@ -350,16 +352,9 @@ class Tracker extends ChangeNotifier {
       points.add(TrackPoint(p.latitude, p.longitude, p.altitude, p.speed, p.timestamp));
     }
 
-    // Độ cao: chỉ cộng khi lên quá 3 m để lọc nhiễu GPS.
-    if (p.altitude != 0) {
-      final ref = _altRef ??= p.altitude;
-      if (p.altitude - ref > 3) {
-        elevGain += p.altitude - ref;
-        _altRef = p.altitude;
-      } else if (p.altitude < ref - 3) {
-        _altRef = p.altitude;
-      }
-    }
+    // Độ cao: làm mượt + ngưỡng 5 m để lọc nhiễu GPS (xem elevation.dart)
+    _elev.add(p.altitude, accuracy: p.altitudeAccuracy);
+    elevGain = _elev.gain;
 
     // Tự tạm dừng khi dừng đèn đỏ, tự chạy tiếp khi di chuyển.
     if (s.autoPause) {

@@ -1,5 +1,6 @@
 import 'package:latlong2/latlong.dart';
 
+import 'elevation.dart';
 import 'places.dart';
 
 export 'places.dart' show PlaceMark;
@@ -83,21 +84,28 @@ class Ride {
         places: pl,
       );
 
-  factory Ride.fromJson(Map<String, dynamic> j) => Ride(
-        id: j['id'] as String,
-        mode: VehicleMode.values[j['mode'] as int],
-        start: DateTime.fromMillisecondsSinceEpoch(j['start'] as int),
-        distanceM: (j['dist'] as num).toDouble(),
-        maxKmh: (j['max'] as num).toDouble(),
-        elevGain: (j['elev'] as num).toDouble(),
-        kcal: (j['kcal'] as num).toDouble(),
-        movingSec: j['moving'] as int,
-        elapsedSec: j['elapsed'] as int,
-        points: (j['pts'] as List)
-            .map((e) => TrackPoint.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        places: ((j['pl'] as List?) ?? [])
-            .map((e) => PlaceMark.fromJson(e as Map<String, dynamic>))
-            .toList(),
-      );
+  factory Ride.fromJson(Map<String, dynamic> j) {
+    final pts = (j['pts'] as List)
+        .map((e) => TrackPoint.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return Ride(
+      id: j['id'] as String,
+      mode: VehicleMode.values[j['mode'] as int],
+      start: DateTime.fromMillisecondsSinceEpoch(j['start'] as int),
+      distanceM: (j['dist'] as num).toDouble(),
+      maxKmh: (j['max'] as num).toDouble(),
+      // Tính lại leo dốc từ đường đi (cách lọc nhiễu mới), kể cả chuyến cũ
+      elevGain: pts.length > 10
+          ? elevationGain(pts.map((p) => p.alt))
+          : (j['elev'] as num).toDouble(),
+      kcal: (j['kcal'] as num).toDouble(),
+      movingSec: j['moving'] as int,
+      elapsedSec: j['elapsed'] as int,
+      points: pts,
+      places: ((j['pl'] as List?) ?? [])
+          .map((e) => PlaceMark.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
 }
+

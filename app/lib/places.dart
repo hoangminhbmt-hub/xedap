@@ -190,7 +190,7 @@ List<MapLabel> mapLabels(List<PlaceMark> marks, List<LatLng> route, {int max = 6
   }
   const dist = Distance();
   final diag = dist(LatLng(minLat, minLng), LatLng(maxLat, maxLng));
-  final gap = diag * 0.12;
+  final gap = diag * 0.12; // điểm đầu-cuối gần hơn mức này: coi là đi vòng
 
   final startName = area(marks.first), endName = area(marks.last);
   final out = <MapLabel>[];
@@ -217,7 +217,8 @@ List<MapLabel> mapLabels(List<PlaceMark> marks, List<LatLng> route, {int max = 6
       : [for (var i = 0; i < room; i++) mids[((i + 0.5) * mids.length / room).floor()]];
   for (final m in picked) {
     final p = LatLng(m.lat, m.lng);
-    if (out.every((l) => dist(l.pos, p) > gap)) out.add(MapLabel(p, mid(m), LabelKind.mid));
+    // Chống đè chữ được xử lý khi vẽ (placeLabels); ở đây chỉ bỏ mốc gần như trùng chỗ
+    if (out.every((l) => dist(l.pos, p) > diag * 0.04)) out.add(MapLabel(p, mid(m), LabelKind.mid));
   }
   return out;
 }

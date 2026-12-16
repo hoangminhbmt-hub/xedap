@@ -181,16 +181,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                   PolylineLayer(polylines: [
                     Polyline(points: pts, strokeWidth: 5, color: Colors.deepOrange),
                   ]),
-                  MarkerLayer(markers: [
-                    for (final l in mapLabels(r.places, pts, max: 8))
-                      Marker(
-                        point: l.pos,
-                        width: 150,
-                        height: 36,
-                        alignment: Alignment.topCenter,
-                        child: Align(alignment: Alignment.bottomCenter, child: MapLabelChip(l)),
-                      ),
-                  ]),
+                  MapLabelLayer(mapLabels(r.places, pts, max: 8)),
                   osmAttribution(),
                 ],
               ),

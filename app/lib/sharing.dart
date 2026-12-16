@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'format.dart';
+import 'elevation.dart';
 import 'models.dart';
 import 'places.dart';
 
@@ -99,8 +100,8 @@ class Sharing {
     const n = 480;
     const rKm = 1.9;
     var t = start;
-    var dist = 0.0, maxKmh = 0.0, elev = 0.0;
-    double? prevLat, prevLng, prevAlt;
+    var dist = 0.0, maxKmh = 0.0;
+    double? prevLat, prevLng;
     for (var i = 0; i <= n; i++) {
       final th = 2 * pi * i / n;
       final r = rKm * (1 + 0.25 * sin(3 * th));
@@ -112,13 +113,11 @@ class Sharing {
         final d = Geolocator.distanceBetween(prevLat, prevLng!, la, lo);
         dist += d;
         t = t.add(Duration(milliseconds: (d / (kmh / 3.6) * 1000).round()));
-        if (alt > prevAlt!) elev += alt - prevAlt;
       }
       maxKmh = max(maxKmh, kmh);
       pts.add(TrackPoint(la, lo, alt, kmh / 3.6, t));
       prevLat = la;
       prevLng = lo;
-      prevAlt = alt;
     }
     final sec = t.difference(start).inSeconds;
     return Ride(
@@ -127,7 +126,7 @@ class Sharing {
       start: start,
       distanceM: dist,
       maxKmh: maxKmh,
-      elevGain: elev,
+      elevGain: elevationGain(pts.map((p) => p.alt)),
       kcal: 8 * weight * sec / 3600,
       movingSec: sec,
       elapsedSec: sec + 240,

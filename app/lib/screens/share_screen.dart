@@ -489,16 +489,8 @@ class _MapCard extends StatelessWidget {
               Polyline(points: pts, strokeWidth: 7, color: Colors.black54),
               Polyline(points: pts, strokeWidth: 4.5, color: const Color(0xFFFF6B00)),
             ]),
-            MarkerLayer(markers: [
-              for (final l in labels)
-                Marker(
-                  point: l.pos,
-                  width: 150,
-                  height: 36,
-                  alignment: Alignment.topCenter,
-                  child: Align(alignment: Alignment.bottomCenter, child: MapLabelChip(l)),
-                ),
-            ]),
+            MapLabelLayer(labels,
+                keepOut: EdgeInsets.fromLTRB(0, showRoute ? 84 : 66, 0, story ? 250 : 128)),
           ],
         ),
       // Dải tối phía trên cho tiêu đề
