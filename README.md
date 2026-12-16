@@ -9,6 +9,7 @@ firmware/XeGuard/XeGuard.ino  Bản cũ XeGuard v1.0, chỉ để tham khảo (k
 xedap.html                 Trang web điện thoại (GitHub Pages)
 manifest.json, icon-*.png  Để cài trang web như ứng dụng trên điện thoại
 diagrams/xedap-so-do-noi-day.svg (.png)  Sơ đồ nối dây
+app/                       App Android "Hành Trình" (Flutter): ghi hành trình + canh xe
 ```
 
 ## Phần cứng
@@ -114,26 +115,32 @@ Mạch không tự báo động được: **chỉ khi trang này đang mở và 
 
 **Vùng an toàn** (Cài đặt → 📍, bật sẵn, mặc định −72 dBm ≈ 5 m): rung chỉ báo khi tín hiệu trung bình 5 giây yếu hơn ngưỡng, tức bạn đang ở xa xe. Chỉnh: đứng cách xe đúng khoảng muốn, chờ 5 giây, bấm **📍 Lấy vị trí hiện tại làm ranh giới**. Bluetooth không đo mét chính xác – túi quần, người chắn có thể sai vài mét. Chưa đo được tín hiệu thì coi như bạn ở xa (vẫn báo).
 
-## App Android – báo động cả khi tắt màn hình
+## App Android "Hành Trình" – ghi hành trình + canh xe trong một app
 
-Trang web chỉ canh được khi màn hình sáng. App **XeDap Guard** (thư mục `android/`) chạy nền nên **tắt màn hình, khoá máy vẫn canh và hú còi**. Cách canh, ngưỡng, vùng an toàn giống hệt trang web. Chạy trên Android 8 trở lên, mọi hãng máy.
+App **Hành Trình** (thư mục `app/`, viết bằng Flutter) gồm:
+- **Chạy:** bản đồ, tốc độ, quãng đường, calo, leo dốc; thông báo **giọng nói tiếng Việt** qua tai nghe Bluetooth; cảnh báo vượt tốc độ; tự tạm dừng; SOS.
+- **Canh xe:** toàn bộ phần XeDap Guard cũ (giữ nguyên mã Kotlin `GuardService`, còi kênh báo thức, màn hình đỏ khi khoá máy). Tắt màn hình, khoá máy vẫn canh và hú còi. Cách canh, ngưỡng, vùng an toàn giống hệt trang web.
+- **Lịch sử + chia sẻ:** ảnh tổng kết (khổ vuông hoặc Story, nền tối hoặc bản đồ) gửi thẳng vào Facebook, Messenger, Zalo, Instagram, TikTok; lưu ảnh; xuất GPX cho Strava/Garmin.
+
+Chạy trên Android 8 trở lên. **Gỡ app XeDap Guard cũ** trước khi dùng (mạch chỉ kết nối một thiết bị mỗi lúc).
 
 **Cài đặt (lần đầu):**
 1. Mở bằng Chrome trên điện thoại: https://github.com/hoangminhbmt-hub/xedap/releases/latest/download/xedap.apk → tải về → mở file.
 2. Máy hỏi "Cài ứng dụng không rõ nguồn gốc": bấm **Cài đặt** → bật **Cho phép từ nguồn này** → quay lại bấm **Cài đặt**. (Play Protect cảnh báo thì bấm **Vẫn cài đặt** – app tự build, không qua CH Play.)
-3. Mở app, cho phép **Thiết bị ở gần** (Bluetooth) và **Thông báo**.
-4. Bấm **🔍 Chọn xe** (công tắc xe đang bật) → chọn *XeDap* → nhập PIN của xe khi máy hỏi.
-5. App tự mở **Hướng dẫn chạy nền**: bấm **Bỏ tối ưu pin** → Cho phép, rồi làm thêm các bước riêng cho hãng máy của bạn (Xiaomi, Samsung, Oppo, Vivo, Huawei… app hiện đúng hãng). Bước này quan trọng: thiếu nó máy sẽ tắt app khi tắt màn hình.
-6. Bấm **🔊 Thử còi** để chắc âm lượng đủ to.
+3. Mở app, cho phép **Vị trí** (ghi hành trình), **Thiết bị ở gần** (Bluetooth) và **Thông báo**.
+4. Tab **Canh xe** → **Chọn xe** (công tắc xe đang bật) → chọn *XeDap* → nhập PIN của xe khi máy hỏi.
+5. Bấm **Hướng dẫn cho máy …** → **Bỏ tối ưu pin** → Cho phép, rồi làm các bước riêng cho hãng máy của bạn. Thiếu bước này máy sẽ tắt app khi tắt màn hình.
+6. Bấm **Thử còi** để chắc âm lượng đủ to. Tab **Cài đặt** → **Nghe thử** để kiểm tra giọng nói tiếng Việt.
 
-**Dùng hằng ngày:** bật công tắc xe → app **tự kết nối** (không cần mở app) → mở app bật **🔒 Canh xe** → tắt màn hình, cất máy. Thanh thông báo luôn có dòng "Đang canh xe".
+**Dùng hằng ngày:** bật công tắc xe → app **tự kết nối** → tab Canh xe bật **🔒 Canh xe** → tắt màn hình, cất máy. Đi xe: tắt Canh xe, sang tab **Chạy** bấm **Bắt đầu**.
 
-- Báo động: còi phát bằng kênh **báo thức** – máy để im lặng / rung vẫn kêu, âm lượng tự đẩy tối đa trong lúc hú. Màn hình đỏ bật lên cả khi máy đang khoá. Bấm **🔇 TẮT ÂM THANH** (trên màn hình đỏ hoặc ngay trên thông báo).
-- **Không vuốt tắt app trong Đa nhiệm** khi đang canh. Muốn dừng hẳn: bấm **⏹ Dừng chạy nền** (app ngắt kết nối, tắt canh).
+- Báo động: còi phát bằng kênh **báo thức** – máy để im lặng / rung vẫn kêu. Bấm **🔇 TẮT ÂM THANH** (màn hình đỏ, thông báo, hoặc tab Canh xe).
+- **Không vuốt tắt app trong Đa nhiệm** khi đang canh. Muốn dừng hẳn: **Dừng chạy nền**.
 - Dùng app thì **đóng trang web** – mạch chỉ kết nối một thiết bị mỗi lúc.
-- Khởi động lại điện thoại: mở app một lần để chạy nền lại.
 
-**Cập nhật app:** sửa code trong `android/` rồi push lên GitHub → GitHub tự build (khoảng 3–5 phút, xem tab *Actions*) → tải lại link ở bước 1, cài đè. Nếu máy báo "Xung đột gói / không cài được": gỡ app cũ rồi cài lại (xảy ra khi hơn 7 ngày không build vì khoá ký APK lưu tạm trên GitHub bị xoá; gỡ app chỉ mất cài đặt, chọn xe lại là xong).
+**Build:** push thay đổi trong `app/` lên GitHub → GitHub Actions build (xem tab *Actions*) → tải lại link ở bước 1, cài đè.
+Khoá ký APK cố định lưu trong GitHub Secrets (`XEDAP_KEYSTORE_B64`, `XEDAP_STORE_PASSWORD`, `XEDAP_KEY_ALIAS`, `XEDAP_KEY_PASSWORD`); thiếu Secrets thì Actions vẫn build nhưng không tạo bản phát hành.
+Build trên máy: `cd app` → `flutter build apk --release --split-per-abi --target-platform android-arm64` (cần `app/android/key.properties` trỏ tới khoá ký – file này không đưa lên GitHub).
 
 ## Thời gian dùng pin (4 pin AA 2.000 mAh, ước tính)
 
@@ -157,7 +164,7 @@ Service `6e7a1001-3c2b-4b8e-9a1f-58c5e1a0b001` – yêu cầu ghép đôi PIN + 
 ## Giới hạn
 
 - Không có còi trên xe: điện thoại ngoài tầm Bluetooth (10–30 m) hoặc trang bị tắt thì **không có gì báo động**.
-- Trang web: trình duyệt dừng khi tắt màn hình hoặc chuyển ứng dụng lâu, không tự mở, không chạy nền → dùng **app Android** để canh khi tắt màn hình.
-- App Android: một số máy vẫn có thể tắt app nếu chưa làm đủ bước "Hướng dẫn chạy nền". iPhone chưa có app.
+- Trang web: trình duyệt dừng khi tắt màn hình hoặc chuyển ứng dụng lâu, không tự mở, không chạy nền → dùng **app Hành Trình** để canh khi tắt màn hình.
+- App Hành Trình: một số máy vẫn có thể tắt app nếu chưa làm đủ bước "Hướng dẫn chạy nền". iPhone chưa có app.
 - Kẻ trộm tắt công tắc: điện thoại báo "mất kết nối" nếu đang canh và còn trong tầm – vẫn nên giấu công tắc.
 - Mạch chỉ kết nối **một thiết bị** mỗi lúc (điện thoại hoặc máy tính bảng).

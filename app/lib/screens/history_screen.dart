@@ -1,0 +1,109 @@
+import 'package:flutter/material.dart';
+
+import '../format.dart';
+import '../models.dart';
+import '../storage.dart';
+import '../widgets.dart';
+import 'share_screen.dart';
+import 'summary_screen.dart';
+
+class HistoryScreen extends StatefulWidget {
+  const HistoryScreen({super.key});
+  @override
+  State<HistoryScreen> createState() => _HistoryScreenState();
+}
+
+class _HistoryScreenState extends State<HistoryScreen> {
+  List<Ride>? _rides;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    RideStore.changes.addListener(_load);
+  }
+
+  @override
+  void dispose() {
+    RideStore.changes.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final r = await RideStore.all();
+    if (mounted) setState(() => _rides = r);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rides = _rides;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Lịch sử')),
+      body: rides == null
+          ? const Center(child: CircularProgressIndicator())
+          : rides.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Text('Chưa có chuyến đi nào.\nBấm "Bắt đầu" ở tab Chạy để ghi chuyến đầu tiên.',
+                        textAlign: TextAlign.center, style: TextStyle(color: Colors.white60)),
+                  ),
+                )
+              : ListView(children: [
+                  _summary(rides),
+                  for (final r in rides)
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: kPanel,
+                        child: Icon(
+                            r.mode == VehicleMode.bike ? Icons.directions_bike : Icons.two_wheeler,
+                            color: kAccent),
+                      ),
+                      title: Text('${fmtKm(r.distanceM)} km • ${fmtDur(r.movingSec)}',
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text('${fmtDate(r.start)}\nTB ${fmtNum(r.avgKmh)} km/h • '
+                          'Tối đa ${fmtNum(r.maxKmh)} km/h'),
+                      isThreeLine: true,
+                      trailing: IconButton(
+                        tooltip: 'Chia sẻ',
+                        icon: const Icon(Icons.ios_share, color: kAccent),
+                        onPressed: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => ShareScreen(r))),
+                      ),
+                      onTap: () => Navigator.of(context)
+                          .push(MaterialPageRoute(builder: (_) => SummaryScreen(r))),
+                    ),
+                ]),
+    );
+  }
+
+  Widget _summary(List<Ride> rides) {
+    final now = DateTime.now();
+    final weekStart = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+    final monthStart = DateTime(now.year, now.month);
+    Widget block(String title, Iterable<Ride> list) {
+      final km = list.fold<double>(0, (a, r) => a + r.distanceM);
+      final sec = list.fold<int>(0, (a, r) => a + r.movingSec);
+      return Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: const TextStyle(color: kAccent, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Stat('Quãng đường', fmtNum(km / 1000), 'km'),
+          const SizedBox(height: 6),
+          Text('${list.length} chuyến • ${fmtDur(sec)}',
+              style: const TextStyle(color: Colors.white60)),
+        ]),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: kPanel, borderRadius: BorderRadius.circular(16)),
+      child: Row(children: [
+        block('Tuần này', rides.where((r) => !r.start.isBefore(weekStart))),
+        block('Tháng này', rides.where((r) => !r.start.isBefore(monthStart))),
+      ]),
+    );
+  }
+}

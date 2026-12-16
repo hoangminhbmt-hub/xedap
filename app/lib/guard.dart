@@ -1,0 +1,137 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Cầu nối tới phần canh xe viết bằng Kotlin (GuardService) – xem MainActivity.kt.
+class Guard extends ChangeNotifier {
+  static final i = Guard._();
+  Guard._();
+
+  static const _ch = MethodChannel('xedap/guard');
+  static const _ev = EventChannel('xedap/guard/events');
+
+  Map<String, dynamic> s = {};
+
+  /// Gọi khi cần chuyển sang tab Canh xe (bấm vào thông báo canh xe).
+  final openTab = ValueNotifier<String?>(null);
+
+  bool get running => s['running'] == true;
+  bool get connected => s['connected'] == true;
+  bool get linked => s['linked'] == true;
+  bool get guard => s['guard'] == true;
+  bool get sleeping => s['sleeping'] == true;
+  bool get siren => s['siren'] == true;
+  String get alarmTitle => s['alarmTitle'] ?? '';
+  String get alarmMsg => s['alarmMsg'] ?? '';
+  int? get pct => s['pct'];
+  int? get mv => s['mv'];
+  String? get flag => s['flag'];
+  int? get vib => s['vib'];
+  int? get rssi => s['rssi'];
+  bool get near => s['near'] == true;
+  String get addr => s['addr'] ?? '';
+  String get name => s['name'] ?? 'XeDap';
+  bool get hasBike => addr.isNotEmpty;
+  int get early => s['early'] ?? -85;
+  int get vibTh => s['vibTh'] ?? 5;
+  bool get zoneOn => s['zoneOn'] ?? true;
+  int get zone => s['zone'] ?? -72;
+  bool get usb => s['usb'] ?? true;
+  bool get battOk => s['battOk'] ?? true;
+  bool get fullScreenOk => s['fullScreenOk'] ?? true;
+  String get maker => s['maker'] ?? '';
+  bool get btPerm => s['btPerm'] ?? false;
+  bool get btOn => s['btOn'] ?? false;
+  List<String> get log => ((s['log'] as List?) ?? []).cast<String>();
+
+  void init() {
+    _ev.receiveBroadcastStream().listen((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      if (m.containsKey('openTab')) {
+        openTab.value = m['openTab'] as String?;
+        return;
+      }
+      s = m;
+      notifyListeners();
+    }, onError: (_) {});
+    _call<String>('takeTab').then((t) {
+      if (t != null) openTab.value = t;
+    });
+    _call('autoStart');
+  }
+
+  static Future<T?> _call<T>(String m, [dynamic a]) async {
+    try {
+      return await _ch.invokeMethod<T>(m, a);
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<void> refresh() async {
+    final m = await _call<Map>('state');
+    if (m != null) {
+      s = Map<String, dynamic>.from(m);
+      notifyListeners();
+    }
+  }
+
+  Future<bool> askPermissions() async => await _call<bool>('askPermissions') ?? false;
+  Future<bool> start() async => await _call<bool>('start') ?? false;
+  Future<void> stop() => _call('stop');
+  Future<bool> setGuard(bool on) async => await _call<bool>('setGuard', on) ?? false;
+  Future<void> mute() => _call('mute');
+  Future<void> testSiren() => _call('testSiren');
+  Future<void> sleepBike() => _call('sleepBike');
+  Future<void> enableBt() => _call('enableBt');
+  Future<void> ignoreBattery() => _call('ignoreBattery');
+  Future<void> fullScreenSetting() => _call('fullScreenSetting');
+  Future<void> oemSettings() => _call('oemSettings');
+  Future<String> oemSteps() async => await _call<String>('oemSteps') ?? '';
+  Future<int?> zoneFromHere() => _call<int>('zoneFromHere');
+  Future<void> pick(String addr, String name) => _call('pick', {'addr': addr, 'name': name});
+  Future<void> setPrefs(Map<String, dynamic> p) async {
+    s = {...s, ...p};
+    notifyListeners();
+    await _call('setPrefs', p);
+  }
+
+  /// Quét 8 giây; ném lỗi PlatformException với message tiếng Việt.
+  Future<List<Map<String, dynamic>>> scan() async {
+    final r = await _ch.invokeMethod<List>('scan');
+    return (r ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
+  // ---- Chia sẻ thẳng vào app (dùng chung kênh Android) ----
+  static Future<List<String>> installed(List<String> pkgs) async =>
+      ((await _call<List>('installed', pkgs)) ?? []).cast<String>();
+
+  static Future<bool> shareTo(String pkg, String path, String mime, String text) async =>
+      await _call<bool>('shareTo', {'pkg': pkg, 'path': path, 'mime': mime, 'text': text}) ??
+      false;
+
+  static Future<bool> saveImage(String path) async =>
+      await _call<bool>('saveImage', {'path': path}) ?? false;
+}
+
+// Ước lượng khoảng cách rất thô theo tín hiệu (giống Proto.kt)
+String distText(int r) => r > -60
+    ? '~1–2 m'
+    : r > -65
+        ? '~2–3 m'
+        : r > -70
+            ? '~3–5 m'
+            : r > -75
+                ? '~5–8 m'
+                : r > -80
+                    ? '~8–12 m'
+                    : r > -85
+                        ? '~12–15 m'
+                        : '> 15 m';
+
+String distWord(int r) => r > -60
+    ? 'Rất gần'
+    : r > -75
+        ? 'Gần'
+        : r > -88
+            ? 'Xa'
+            : 'Rất xa';

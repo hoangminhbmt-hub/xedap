@@ -1,0 +1,101 @@
+import 'package:flutter/material.dart';
+
+import 'guard.dart';
+import 'screens/guard_screen.dart';
+import 'screens/history_screen.dart';
+import 'screens/ride_screen.dart';
+import 'screens/settings_screen.dart';
+import 'settings.dart';
+import 'voice.dart';
+import 'widgets.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppSettings.i.load();
+  Voice.init();
+  runApp(const HanhTrinhApp());
+}
+
+class HanhTrinhApp extends StatelessWidget {
+  const HanhTrinhApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Hành Trình',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: kBg,
+        colorScheme: const ColorScheme.dark(
+          primary: kAccent,
+          onPrimary: Colors.black,
+          secondary: kStart,
+          surface: kPanel,
+          error: kDanger,
+        ),
+        appBarTheme: const AppBarTheme(backgroundColor: kBg, centerTitle: false),
+      ),
+      home: const Home(),
+    );
+  }
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    Guard.i.openTab.addListener(_openTab);
+    Guard.i.init();
+  }
+
+  void _openTab() {
+    if (Guard.i.openTab.value == 'guard') setState(() => _tab = 1);
+    Guard.i.openTab.value = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          const RideScreen(),
+          const GuardScreen(),
+          const HistoryScreen(),
+          const SettingsScreen(),
+        ],
+      ),
+      bottomNavigationBar: ListenableBuilder(
+        listenable: Guard.i,
+        builder: (context, _) => NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          backgroundColor: kPanel,
+          destinations: [
+            const NavigationDestination(icon: Icon(Icons.speed), label: 'Chạy'),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: Guard.i.guard || Guard.i.siren,
+                backgroundColor: Guard.i.siren ? kDanger : const Color(0xFF2ECC71),
+                child: const Icon(Icons.shield_outlined),
+              ),
+              label: 'Canh xe',
+            ),
+            const NavigationDestination(icon: Icon(Icons.history), label: 'Lịch sử'),
+            const NavigationDestination(icon: Icon(Icons.tune), label: 'Cài đặt'),
+          ],
+        ),
+      ),
+    );
+  }
+}

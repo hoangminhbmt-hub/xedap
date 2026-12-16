@@ -1,0 +1,332 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../format.dart';
+import '../models.dart';
+import '../settings.dart';
+import '../sharing.dart';
+import '../storage.dart';
+import '../tracker.dart';
+import '../widgets.dart';
+import 'share_screen.dart';
+import 'summary_screen.dart';
+
+class RideScreen extends StatefulWidget {
+  const RideScreen({super.key});
+  @override
+  State<RideScreen> createState() => _RideScreenState();
+}
+
+class _RideScreenState extends State<RideScreen> {
+  final _map = MapController();
+  bool _mapReady = false, _follow = true;
+  final t = Tracker.i;
+
+  @override
+  void initState() {
+    super.initState();
+    t.addListener(_followMe);
+    t.locateOnce();
+  }
+
+  @override
+  void dispose() {
+    t.removeListener(_followMe);
+    super.dispose();
+  }
+
+  void _followMe() {
+    final c = t.current;
+    if (_mapReady && _follow && c != null) {
+      _map.move(c, _map.camera.zoom < 14 ? 16 : _map.camera.zoom);
+    }
+  }
+
+  void _snack(String m) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  Future<void> _start() async {
+    final err = await t.start();
+    if (err != null && mounted) _snack(err);
+    setState(() => _follow = true);
+    _followMe();
+  }
+
+  Future<void> _stop() async {
+    final ride = t.stop();
+    if (ride == null) return;
+    if (ride.points.length < 2) {
+      _snack('Chuyến đi quá ngắn nên không được lưu.');
+      return;
+    }
+    await RideStore.save(ride);
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => SummaryScreen(ride)));
+  }
+
+  Future<void> _shareLast() async {
+    final rides = await RideStore.all();
+    if (!mounted) return;
+    if (rides.isEmpty) {
+      _snack('Chưa có chuyến đi nào. Chạy một chuyến, hoặc vào Cài đặt > Tạo chuyến mẫu để thử.');
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShareScreen(rides.first)));
+  }
+
+  void _sosSheet() {
+    Future<void> call(String n) => launchUrl(Uri(scheme: 'tel', path: n));
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: kPanel,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const ListTile(
+              title: Text('Khẩn cấp', style: TextStyle(fontWeight: FontWeight.w800))),
+          ListTile(
+            leading: const Icon(Icons.share_location, color: kAccent),
+            title: const Text('Gửi vị trí của tôi cho người thân'),
+            subtitle: const Text('Qua Zalo, Messenger, SMS...'),
+            onTap: () {
+              Navigator.pop(ctx);
+              Sharing.sos().catchError((_) => _snack('Chưa lấy được vị trí.'));
+            },
+          ),
+          ListTile(
+              leading: const Icon(Icons.local_hospital, color: kDanger),
+              title: const Text('Gọi 115 – Cấp cứu'),
+              onTap: () => call('115')),
+          ListTile(
+              leading: const Icon(Icons.local_police, color: Colors.lightBlueAccent),
+              title: const Text('Gọi 113 – Công an'),
+              onTap: () => call('113')),
+          ListTile(
+              leading: const Icon(Icons.local_fire_department, color: Colors.orange),
+              title: const Text('Gọi 114 – Cứu hỏa, cứu nạn'),
+              onTap: () => call('114')),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([t, AppSettings.i]),
+      builder: (context, _) {
+        final s = AppSettings.i;
+        final route = t.points.map((p) => p.latLng).toList();
+        return SafeArea(
+          bottom: false,
+          child: Column(children: [
+            Expanded(
+              child: Stack(children: [
+                FlutterMap(
+                  mapController: _map,
+                  options: MapOptions(
+                    initialCenter: t.current ?? const LatLng(10.7769, 106.7009),
+                    initialZoom: 15,
+                    onMapReady: () {
+                      _mapReady = true;
+                      _followMe();
+                    },
+                    onPositionChanged: (_, gesture) {
+                      if (gesture && _follow) setState(() => _follow = false);
+                    },
+                  ),
+                  children: [
+                    osmTiles(),
+                    if (route.length > 1)
+                      PolylineLayer(polylines: [
+                        Polyline(points: route, strokeWidth: 6, color: kAccent),
+                      ]),
+                    if (t.current != null)
+                      MarkerLayer(markers: [
+                        Marker(
+                          point: t.current!,
+                          width: 26,
+                          height: 26,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: kAccent,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.black, width: 4),
+                            ),
+                          ),
+                        ),
+                      ]),
+                    osmAttribution(),
+                  ],
+                ),
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: _Badge(t.active
+                      ? (t.state == TrackState.paused
+                          ? 'Đã tạm dừng'
+                          : t.autoPaused
+                              ? 'Tự tạm dừng'
+                              : '● Đang ghi')
+                      : s.mode.label),
+                ),
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Column(children: [
+                    FloatingActionButton.small(
+                      heroTag: 'sos',
+                      backgroundColor: kDanger,
+                      foregroundColor: Colors.white,
+                      onPressed: _sosSheet,
+                      child: const Text('SOS',
+                          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
+                    ),
+                    const SizedBox(height: 8),
+                    if (!_follow)
+                      FloatingActionButton.small(
+                        heroTag: 'me',
+                        onPressed: () {
+                          setState(() => _follow = true);
+                          _followMe();
+                        },
+                        child: const Icon(Icons.my_location),
+                      ),
+                  ]),
+                ),
+              ]),
+            ),
+            _panel(s),
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _panel(AppSettings s) {
+    final speedColor = t.overLimit ? kDanger : kAccent;
+    return Container(
+      color: kBg,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(t.curKmh.round().toString(),
+              style: TextStyle(
+                  fontSize: 88,
+                  height: 0.95,
+                  fontWeight: FontWeight.w900,
+                  color: speedColor,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
+          const SizedBox(width: 8),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 10),
+            child: Text('km/h', style: TextStyle(fontSize: 18, color: Colors.white60)),
+          ),
+          const Spacer(),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(fmtKm(t.distance),
+                style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+            const Text('km', style: TextStyle(color: Colors.white60)),
+          ]),
+        ]),
+        const SizedBox(height: 12),
+        GridView.count(
+          crossAxisCount: 3,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          childAspectRatio: 2.2,
+          children: [
+            Stat('Thời gian', fmtDur(t.movingSec)),
+            Stat('Trung bình', fmtNum(t.avgKmh), 'km/h'),
+            Stat('Tối đa', fmtNum(t.maxKmh), 'km/h'),
+            Stat('Leo dốc', '${t.elevGain.round()}', 'm'),
+            s.mode == VehicleMode.bike
+                ? Stat('Calo', '${t.kcal.round()}', 'kcal')
+                : Stat('Tổng thời gian', fmtDur(t.elapsedSec)),
+            Stat('Giới hạn', s.speedAlert ? '${s.limit.round()}' : 'Tắt',
+                s.speedAlert ? 'km/h' : ''),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _controls(s),
+      ]),
+    );
+  }
+
+  Widget _controls(AppSettings s) {
+    const big = Size.fromHeight(60);
+    const txt = TextStyle(fontSize: 18, fontWeight: FontWeight.w800);
+    if (!t.active) {
+      return Column(children: [
+        SegmentedButton<VehicleMode>(
+          segments: const [
+            ButtonSegment(
+                value: VehicleMode.bike,
+                icon: Icon(Icons.directions_bike),
+                label: Text('Xe đạp')),
+            ButtonSegment(
+                value: VehicleMode.moto,
+                icon: Icon(Icons.two_wheeler),
+                label: Text('Xe máy')),
+          ],
+          selected: {s.mode},
+          onSelectionChanged: (v) => s.update((x) => x.mode = v.first),
+        ),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: big),
+              onPressed: _start,
+              icon: const Icon(Icons.play_arrow_rounded, size: 32),
+              label: const Text('BẮT ĐẦU', style: txt),
+            ),
+          ),
+          const SizedBox(width: 10),
+          IconButton.filledTonal(
+            tooltip: 'Chia sẻ chuyến gần nhất',
+            style: IconButton.styleFrom(minimumSize: const Size(60, 60)),
+            onPressed: _shareLast,
+            icon: const Icon(Icons.ios_share),
+          ),
+        ]),
+      ]);
+    }
+    final paused = t.state == TrackState.paused;
+    return Row(children: [
+      Expanded(
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: big),
+          onPressed: paused ? t.resume : t.pause,
+          icon: Icon(paused ? Icons.play_arrow_rounded : Icons.pause_rounded, size: 30),
+          label: Text(paused ? 'TIẾP TỤC' : 'TẠM DỪNG', style: txt),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+              minimumSize: big, backgroundColor: kDanger, foregroundColor: Colors.white),
+          onPressed: () => _snack('Nhấn giữ nút để kết thúc hành trình.'),
+          onLongPress: _stop,
+          icon: const Icon(Icons.stop_rounded, size: 30),
+          label: const Text('GIỮ ĐỂ DỪNG', style: txt),
+        ),
+      ),
+    ]);
+  }
+}
+
+class _Badge extends StatelessWidget {
+  final String text;
+  const _Badge(this.text);
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.75),
+            borderRadius: BorderRadius.circular(20)),
+        child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
+      );
+}

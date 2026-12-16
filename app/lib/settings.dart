@@ -1,0 +1,70 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'models.dart';
+
+class AppSettings extends ChangeNotifier {
+  static final i = AppSettings._();
+  AppSettings._();
+
+  SharedPreferences? _p;
+
+  VehicleMode mode = VehicleMode.bike;
+  double weight = 65;
+  bool speedAlert = true;
+  double bikeLimit = 40, motoLimit = 60;
+  bool announceByKm = true;
+  double announceKm = 1;
+  int announceMin = 10;
+  bool voice = true;
+  double voiceRate = 0.5;
+  bool autoPause = true;
+  bool hydrate = true;
+  bool keepScreenOn = true;
+
+  double get limit => mode == VehicleMode.bike ? bikeLimit : motoLimit;
+  set limit(double v) => mode == VehicleMode.bike ? bikeLimit = v : motoLimit = v;
+
+  /// Tốc độ (km/h) dưới mức này thì coi là đang dừng.
+  double get stopKmh => mode == VehicleMode.bike ? 3 : 5;
+
+  Future<void> load() async {
+    try {
+      final p = _p = await SharedPreferences.getInstance();
+      mode = VehicleMode.values[p.getInt('mode') ?? 0];
+      weight = p.getDouble('weight') ?? weight;
+      speedAlert = p.getBool('speedAlert') ?? speedAlert;
+      bikeLimit = p.getDouble('bikeLimit') ?? bikeLimit;
+      motoLimit = p.getDouble('motoLimit') ?? motoLimit;
+      announceByKm = p.getBool('announceByKm') ?? announceByKm;
+      announceKm = p.getDouble('announceKm') ?? announceKm;
+      announceMin = p.getInt('announceMin') ?? announceMin;
+      voice = p.getBool('voice') ?? voice;
+      voiceRate = p.getDouble('voiceRate') ?? voiceRate;
+      autoPause = p.getBool('autoPause') ?? autoPause;
+      hydrate = p.getBool('hydrate') ?? hydrate;
+      keepScreenOn = p.getBool('keepScreenOn') ?? keepScreenOn;
+    } catch (_) {}
+  }
+
+  void update(void Function(AppSettings s) f) {
+    f(this);
+    final p = _p;
+    if (p != null) {
+      p.setInt('mode', mode.index);
+      p.setDouble('weight', weight);
+      p.setBool('speedAlert', speedAlert);
+      p.setDouble('bikeLimit', bikeLimit);
+      p.setDouble('motoLimit', motoLimit);
+      p.setBool('announceByKm', announceByKm);
+      p.setDouble('announceKm', announceKm);
+      p.setInt('announceMin', announceMin);
+      p.setBool('voice', voice);
+      p.setDouble('voiceRate', voiceRate);
+      p.setBool('autoPause', autoPause);
+      p.setBool('hydrate', hydrate);
+      p.setBool('keepScreenOn', keepScreenOn);
+    }
+    notifyListeners();
+  }
+}

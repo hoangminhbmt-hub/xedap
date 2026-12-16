@@ -1,0 +1,79 @@
+import 'package:latlong2/latlong.dart';
+
+enum VehicleMode { bike, moto }
+
+extension VehicleModeX on VehicleMode {
+  String get label => this == VehicleMode.bike ? 'Xe đạp' : 'Xe máy';
+}
+
+class TrackPoint {
+  final double lat, lng, alt, speed; // speed: m/s
+  final DateTime time;
+  TrackPoint(this.lat, this.lng, this.alt, this.speed, this.time);
+
+  LatLng get latLng => LatLng(lat, lng);
+
+  Map<String, dynamic> toJson() =>
+      {'a': lat, 'o': lng, 'e': alt, 's': speed, 't': time.millisecondsSinceEpoch};
+
+  factory TrackPoint.fromJson(Map<String, dynamic> j) => TrackPoint(
+        (j['a'] as num).toDouble(),
+        (j['o'] as num).toDouble(),
+        (j['e'] as num).toDouble(),
+        (j['s'] as num).toDouble(),
+        DateTime.fromMillisecondsSinceEpoch(j['t'] as int),
+      );
+}
+
+class Ride {
+  final String id;
+  final VehicleMode mode;
+  final DateTime start;
+  final double distanceM, maxKmh, elevGain, kcal;
+  final int movingSec, elapsedSec;
+  final List<TrackPoint> points;
+
+  Ride({
+    required this.id,
+    required this.mode,
+    required this.start,
+    required this.distanceM,
+    required this.maxKmh,
+    required this.elevGain,
+    required this.kcal,
+    required this.movingSec,
+    required this.elapsedSec,
+    required this.points,
+  });
+
+  double get avgKmh => movingSec > 0 ? distanceM / movingSec * 3.6 : 0;
+  List<LatLng> get latLngs => points.map((p) => p.latLng).toList();
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'mode': mode.index,
+        'start': start.millisecondsSinceEpoch,
+        'dist': distanceM,
+        'max': maxKmh,
+        'elev': elevGain,
+        'kcal': kcal,
+        'moving': movingSec,
+        'elapsed': elapsedSec,
+        'pts': points.map((p) => p.toJson()).toList(),
+      };
+
+  factory Ride.fromJson(Map<String, dynamic> j) => Ride(
+        id: j['id'] as String,
+        mode: VehicleMode.values[j['mode'] as int],
+        start: DateTime.fromMillisecondsSinceEpoch(j['start'] as int),
+        distanceM: (j['dist'] as num).toDouble(),
+        maxKmh: (j['max'] as num).toDouble(),
+        elevGain: (j['elev'] as num).toDouble(),
+        kcal: (j['kcal'] as num).toDouble(),
+        movingSec: j['moving'] as int,
+        elapsedSec: j['elapsed'] as int,
+        points: (j['pts'] as List)
+            .map((e) => TrackPoint.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}

@@ -1,13 +1,15 @@
-# Build app Android (thư mục android/) thành file APK.
-# - Mọi lần push có đổi android/: build, lưu APK ở mục Artifacts của lần chạy.
+# Build app Android "Hành Trình" (thư mục app/, Flutter: ghi hành trình + canh xe) thành file APK.
+# - Mọi lần push có đổi app/: build, lưu APK ở mục Artifacts của lần chạy.
 # - Push lên main: tạo thêm 1 bản phát hành, tải bằng điện thoại tại link cố định
 #   https://github.com/hoangminhbmt-hub/xedap/releases/latest/download/xedap.apk
+# Khoá ký cố định lấy từ GitHub Secrets (XEDAP_KEYSTORE_B64, XEDAP_STORE_PASSWORD,
+# XEDAP_KEY_ALIAS, XEDAP_KEY_PASSWORD) để cài bản mới đè lên bản cũ, không mất lịch sử chuyến đi.
 name: Build Android APK
 
 on:
   push:
     paths:
-      - 'android/**'
+      - 'app/**'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -25,38 +27,48 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Giữ cùng một khoá ký giữa các lần build để cài bản mới đè lên bản cũ
-      # (cache hết hạn nếu 7 ngày không build: khi đó phải gỡ app cũ rồi cài lại)
-      - name: Khoa ky APK (cache)
-        uses: actions/cache@v4
+      - uses: subosito/flutter-action@v2
         with:
-          path: ~/.android/debug.keystore
-          key: xedap-apk-signing-v1
+          channel: stable
+          flutter-version: '3.50.3'
+          cache: true
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+      - name: Khoa ky APK (tu GitHub Secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.XEDAP_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/xedap.keystore"
+            echo "XEDAP_KEYSTORE=$RUNNER_TEMP/xedap.keystore" >> "$GITHUB_ENV"
+            echo "HAS_KEY=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Chua co khoa ky trong Secrets: APK ky bang khoa tam, khong cai de len ban cu duoc. Khong tao ban phat hanh."
+          fi
 
       - name: Build APK
-        working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        working-directory: app
+        env:
+          XEDAP_STORE_PASSWORD: ${{ secrets.XEDAP_STORE_PASSWORD }}
+          XEDAP_KEY_ALIAS: ${{ secrets.XEDAP_KEY_ALIAS }}
+          XEDAP_KEY_PASSWORD: ${{ secrets.XEDAP_KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64 --build-number ${{ github.run_number }}
 
       - name: Doi ten APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk xedap.apk
+        run: cp app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk xedap.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: xedap-apk
           path: xedap.apk
 
-      - name: Ban phat hanh (chi nhanh main)
-        if: github.ref == 'refs/heads/main'
+      - name: Ban phat hanh (chi nhanh main, khi co khoa ky)
+        if: github.ref == 'refs/heads/main' && env.HAS_KEY == '1'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-${{ github.run_number }}
-          name: XeDap Guard Android 1.0.${{ github.run_number }}
+          tag_name: app-${{ github.run_number }}
+          name: Hành Trình ${{ github.run_number }}
           body: |
-            App Android XeDap Guard, bản build số ${{ github.run_number }}.
+            App Android Hành Trình (ghi hành trình + canh xe), bản build số ${{ github.run_number }}.
             Tải trên điện thoại: https://github.com/${{ github.repository }}/releases/latest/download/xedap.apk
           files: xedap.apk
           make_latest: true
