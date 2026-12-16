@@ -205,6 +205,38 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  geocoding:
+    dependency: "direct main"
+    description:
+      name: geocoding
+      sha256: f0d57dc716a6a5b07f84416cbb36d04600286cc38858947414bd030590a1c9fe
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.1.0"
+  geocoding_android:
+    dependency: transitive
+    description:
+      name: geocoding_android
+      sha256: "7e71f23e15090e34e9533489873cef7192cb0f4bd4ce8e562243aabf07153240"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.1.1"
+  geocoding_darwin:
+    dependency: transitive
+    description:
+      name: geocoding_darwin
+      sha256: "952517aeb590eb6e58fe0bbf2a62a9297ee2e7c6f5aee69326024f37fce9c2b1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.1"
+  geocoding_platform_interface:
+    dependency: transitive
+    description:
+      name: geocoding_platform_interface
+      sha256: "3dd7ceb06659d9cdfb66a6811cbe41b89effd17d8e8deb22739e51771fa537f3"
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.1.0"
   geolocator:
     dependency: "direct main"
     description:

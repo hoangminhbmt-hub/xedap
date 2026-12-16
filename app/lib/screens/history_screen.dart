@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../format.dart';
 import '../models.dart';
+import '../places.dart';
 import '../storage.dart';
 import '../widgets.dart';
 import 'share_screen.dart';
@@ -61,8 +62,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       ),
                       title: Text('${fmtKm(r.distanceM)} km • ${fmtDur(r.movingSec)}',
                           style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text('${fmtDate(r.start)}\nTB ${fmtNum(r.avgKmh)} km/h • '
-                          'Tối đa ${fmtNum(r.maxKmh)} km/h'),
+                      subtitle: Text('${fmtDate(r.start)}\n'
+                          '${r.places.isEmpty ? '' : '${fromTo(r.places)} • '}'
+                          'TB ${fmtNum(r.avgKmh)} km/h'),
                       isThreeLine: true,
                       trailing: IconButton(
                         tooltip: 'Chia sẻ',

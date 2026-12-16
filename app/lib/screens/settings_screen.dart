@@ -173,6 +173,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 label: const Text('Nghe thử'),
               ),
             ),
+            ListTile(
+              title: Text('Đọc địa danh khi sang địa bàn mới (${s.mode.label.toLowerCase()})'),
+              subtitle: const Text('"Bạn đang vào phường…", "Chào mừng đến tỉnh…"'),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('Tắt')),
+                  ButtonSegment(value: 1, label: Text('Tỉnh/thành')),
+                  ButtonSegment(value: 2, label: Text('Phường/xã')),
+                ],
+                selected: {s.placeVoice},
+                onSelectionChanged: (v) => s.update((x) => x.placeVoice = v.first),
+              ),
+            ),
             _head('An toàn'),
             SwitchListTile(
               title: Text('Cảnh báo vượt tốc độ (${s.mode.label.toLowerCase()})'),

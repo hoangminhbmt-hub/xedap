@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'format.dart';
 import 'models.dart';
+import 'places.dart';
 
 /// Một ứng dụng mạng xã hội có thể chia sẻ thẳng vào.
 class SocialApp {
@@ -49,7 +50,8 @@ class Sharing {
   static String caption(Ride r) {
     final verb = r.mode == VehicleMode.bike ? 'Vừa đạp' : 'Vừa chạy';
     final icon = r.mode == VehicleMode.bike ? '🚴' : '🏍️';
-    return '$verb ${fmtKm(r.distanceM)} km trong ${fmtDur(r.movingSec)}, '
+    final where = fromTo(r.places);
+    return '$verb ${fmtKm(r.distanceM)} km${where.isEmpty ? '' : ' $where'} trong ${fmtDur(r.movingSec)}, '
         'TB ${fmtNum(r.avgKmh)} km/h $icon #HanhTrinh';
   }
 

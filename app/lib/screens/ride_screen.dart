@@ -233,6 +233,25 @@ class _RideScreenState extends State<RideScreen> {
                     ],
                   ]),
                 ),
+                if (t.place != null)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 26,
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(12)),
+                        child: Text('📍 ${t.place!.line}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
                 Positioned(
                   top: 12,
                   right: 12,

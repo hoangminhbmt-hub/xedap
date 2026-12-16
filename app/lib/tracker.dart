@@ -10,6 +10,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'format.dart';
 import 'guard.dart';
 import 'models.dart';
+import 'places.dart';
 import 'settings.dart';
 import 'voice.dart';
 
@@ -65,7 +66,52 @@ class Tracker extends ChangeNotifier {
           locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
       current = LatLng(p.latitude, p.longitude);
       notifyListeners();
+      _maybeGeo(force: true);
     } catch (_) {}
+  }
+
+  // ---------------- Địa danh ----------------
+  Place? place;
+  final places = <PlaceMark>[];
+  DateTime _geoAt = DateTime(2000);
+  LatLng? _geoPos;
+  bool _geoBusy = false;
+
+  /// Tra địa danh khi đã đi thêm 150 m và qua 20 giây (hoặc ngay nếu force).
+  Future<void> _maybeGeo({bool force = false}) async {
+    final c = current;
+    if (c == null || _geoBusy) return;
+    final now = DateTime.now();
+    if (!force) {
+      if (now.difference(_geoAt).inSeconds < 20) return;
+      final g = _geoPos;
+      if (g != null &&
+          Geolocator.distanceBetween(g.latitude, g.longitude, c.latitude, c.longitude) < 150) {
+        return;
+      }
+    }
+    _geoBusy = true;
+    _geoAt = now;
+    _geoPos = c;
+    final r = await Geo.lookup(c.latitude, c.longitude);
+    _geoBusy = false;
+    if (r == null) return;
+    place = r;
+    if (state != TrackState.idle) _addMark(r, c);
+    notifyListeners();
+  }
+
+  void _addMark(Place r, LatLng c) {
+    final prev = places.isEmpty ? null : places.last;
+    if (prev != null && prev.ward == r.ward && prev.province == r.province) return;
+    places.add(PlaceMark(r.ward, r.province, distance / 1000, c.latitude, c.longitude, DateTime.now()));
+    if (prev == null) return; // điểm xuất phát: không đọc
+    final level = AppSettings.i.placeVoice;
+    if (r.province.isNotEmpty && r.province != prev.province && level >= 1) {
+      Voice.say('Chào mừng đến ${r.province}.${level >= 2 && r.ward.isNotEmpty ? ' Bạn đang vào ${r.ward}.' : ''}');
+    } else if (level >= 2 && r.ward.isNotEmpty && r.ward != prev.ward) {
+      Voice.say('Bạn đang vào ${r.ward}.');
+    }
   }
 
   Future<String?> start() async {
@@ -74,6 +120,9 @@ class Tracker extends ChangeNotifier {
     final s = AppSettings.i;
 
     points.clear();
+    places.clear();
+    _geoAt = DateTime(2000);
+    _geoPos = null;
     distance = curKmh = maxKmh = elevGain = kcal = 0;
     _movingMs = 0;
     _last = null;
@@ -214,6 +263,7 @@ class Tracker extends ChangeNotifier {
       movingSec: movingSec,
       elapsedSec: elapsedSec,
       points: List.of(points),
+      places: List.of(places),
     );
     Voice.say('Kết thúc hành trình. Tổng quãng đường ${sayKm(distance)}. '
         'Thời gian ${sayDur(movingSec)}. Tốc độ trung bình ${sayKmh(ride.avgKmh)}. '
@@ -273,6 +323,7 @@ class Tracker extends ChangeNotifier {
     final s = AppSettings.i;
     final now = DateTime.now();
     _lastFix = now;
+    _maybeGeo(force: places.isEmpty && now.difference(_geoAt).inSeconds >= 5);
 
     var kmh = p.speed >= 0 ? p.speed * 3.6 : 0.0;
     final last = _last;

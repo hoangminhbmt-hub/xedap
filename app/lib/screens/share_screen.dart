@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import '../format.dart';
 import '../guard.dart';
 import '../models.dart';
+import '../places.dart';
 import '../sharing.dart';
 import '../widgets.dart';
 
@@ -253,6 +254,13 @@ class _Header extends StatelessWidget {
           ]),
           const SizedBox(height: 2),
           Text(fmtDate(r.start), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          if (r.places.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('📍 ${routeText(r.places, max: 4)}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          ],
         ],
       );
 }

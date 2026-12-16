@@ -28,6 +28,11 @@ class AppSettings extends ChangeNotifier {
   List<String> contacts = [];
   bool autoCall = false;
 
+  // Đọc địa danh khi sang địa bàn mới: 0 tắt, 1 chỉ tỉnh/thành, 2 cả phường/xã
+  int placeVoiceBike = 2, placeVoiceMoto = 1;
+  int get placeVoice => mode == VehicleMode.bike ? placeVoiceBike : placeVoiceMoto;
+  set placeVoice(int v) => mode == VehicleMode.bike ? placeVoiceBike = v : placeVoiceMoto = v;
+
   /// Ngưỡng va chạm (g) theo độ nhạy
   double get crashG => const [5.0, 4.0, 3.0][crashSens.clamp(0, 2)];
 
@@ -57,6 +62,8 @@ class AppSettings extends ChangeNotifier {
       crashSens = p.getInt('crashSens') ?? crashSens;
       contacts = p.getStringList('contacts') ?? contacts;
       autoCall = p.getBool('autoCall') ?? autoCall;
+      placeVoiceBike = p.getInt('placeVoiceBike') ?? placeVoiceBike;
+      placeVoiceMoto = p.getInt('placeVoiceMoto') ?? placeVoiceMoto;
     } catch (_) {}
   }
 
@@ -81,6 +88,8 @@ class AppSettings extends ChangeNotifier {
       p.setInt('crashSens', crashSens);
       p.setStringList('contacts', contacts);
       p.setBool('autoCall', autoCall);
+      p.setInt('placeVoiceBike', placeVoiceBike);
+      p.setInt('placeVoiceMoto', placeVoiceMoto);
     }
     notifyListeners();
   }

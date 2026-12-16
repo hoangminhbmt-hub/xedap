@@ -1,5 +1,9 @@
 import 'package:latlong2/latlong.dart';
 
+import 'places.dart';
+
+export 'places.dart' show PlaceMark;
+
 enum VehicleMode { bike, moto }
 
 extension VehicleModeX on VehicleMode {
@@ -32,8 +36,10 @@ class Ride {
   final double distanceM, maxKmh, elevGain, kcal;
   final int movingSec, elapsedSec;
   final List<TrackPoint> points;
+  final List<PlaceMark> places;
 
   Ride({
+    this.places = const [],
     required this.id,
     required this.mode,
     required this.start,
@@ -60,7 +66,22 @@ class Ride {
         'moving': movingSec,
         'elapsed': elapsedSec,
         'pts': points.map((p) => p.toJson()).toList(),
+        if (places.isNotEmpty) 'pl': places.map((p) => p.toJson()).toList(),
       };
+
+  Ride withPlaces(List<PlaceMark> pl) => Ride(
+        id: id,
+        mode: mode,
+        start: start,
+        distanceM: distanceM,
+        maxKmh: maxKmh,
+        elevGain: elevGain,
+        kcal: kcal,
+        movingSec: movingSec,
+        elapsedSec: elapsedSec,
+        points: points,
+        places: pl,
+      );
 
   factory Ride.fromJson(Map<String, dynamic> j) => Ride(
         id: j['id'] as String,
@@ -74,6 +95,9 @@ class Ride {
         elapsedSec: j['elapsed'] as int,
         points: (j['pts'] as List)
             .map((e) => TrackPoint.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        places: ((j['pl'] as List?) ?? [])
+            .map((e) => PlaceMark.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
 }
