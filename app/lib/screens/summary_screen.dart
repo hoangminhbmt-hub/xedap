@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../format.dart';
@@ -24,33 +23,11 @@ class _SummaryScreenState extends State<SummaryScreen> {
   late Ride _r = widget.ride;
   String? _geoProgress; // đang tra địa danh cho chuyến cũ
 
-  /// Tra địa danh cho chuyến chưa có (đi lúc mất mạng, hoặc chuyến cũ): lấy mẫu mỗi ~500 m.
+  /// Tra địa danh cho chuyến chưa có (đi lúc mất mạng, hoặc chuyến cũ).
   Future<void> _backfill() async {
-    final pts = _r.points;
-    if (pts.isEmpty) return;
-    final samples = <(int, double)>[(0, 0)];
-    var d = 0.0, lastD = 0.0;
-    for (var i = 1; i < pts.length; i++) {
-      d += Geolocator.distanceBetween(pts[i - 1].lat, pts[i - 1].lng, pts[i].lat, pts[i].lng);
-      if (d - lastD >= 500 || i == pts.length - 1) {
-        samples.add((i, d));
-        lastD = d;
-      }
-    }
-    final step = samples.length > 60 ? samples.length / 60 : 1.0; // tối đa ~60 lần tra
-    final picked = [for (var k = 0.0; k < samples.length; k += step) samples[k.floor()]];
-    if (picked.last != samples.last) picked.add(samples.last);
-    final marks = <PlaceMark>[];
-    for (var n = 0; n < picked.length; n++) {
-      if (!mounted) return;
-      setState(() => _geoProgress = 'Đang tra địa danh ${n + 1}/${picked.length}…');
-      final (i, dist) = picked[n];
-      final p = pts[i];
-      final r = await Geo.lookup(p.lat, p.lng);
-      if (r == null) continue;
-      if (marks.isNotEmpty && marks.last.ward == r.ward && marks.last.province == r.province) continue;
-      marks.add(PlaceMark(r.ward, r.province, dist / 1000, p.lat, p.lng, p.time));
-    }
+    final marks = await lookupRoute(_r.points,
+        alive: () => mounted,
+        progress: (n, t) => setState(() => _geoProgress = 'Đang tra địa danh $n/$t…'));
     if (!mounted) return;
     if (marks.isEmpty) {
       setState(() => _geoProgress = null);

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 
+import 'places.dart' show MapLabel, LabelKind;
+
 import 'format.dart';
 import 'models.dart';
 
@@ -55,7 +57,8 @@ class Stat extends StatelessWidget {
 /// Vẽ đường đi (không cần bản đồ) cho ảnh chia sẻ.
 class RoutePainter extends CustomPainter {
   final List<LatLng> pts;
-  RoutePainter(this.pts);
+  final List<MapLabel> labels;
+  RoutePainter(this.pts, [this.labels = const []]);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -93,10 +96,36 @@ class RoutePainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round);
     canvas.drawCircle(at(0), 8, Paint()..color = kStart);
     canvas.drawCircle(at(pts.length - 1), 8, Paint()..color = kDanger);
+
+    // Nhãn địa danh: chiếu toạ độ như đường đi, đặt phía trên điểm, giữ trong khung
+    for (final l in labels) {
+      final x = ox + (l.pos.longitude * cos(lat0) - minX) * scale;
+      final y = oy + (-l.pos.latitude - minY) * scale;
+      if (l.kind == LabelKind.mid) {
+        canvas.drawCircle(Offset(x, y), 4, Paint()..color = Colors.white);
+      }
+      final text = labelText(l);
+      if (text.isEmpty) continue;
+      final tp = TextPainter(
+        text: TextSpan(
+            text: text,
+            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+        ellipsis: '…',
+      )..layout(maxWidth: 140);
+      final w = tp.width + 12, h = tp.height + 6;
+      final left = (x - w / 2).clamp(0.0, max(0.0, size.width - w)).toDouble();
+      var top = y - h - 10;
+      if (top < 0) top = y + 10;
+      final box = RRect.fromRectAndRadius(Rect.fromLTWH(left, top, w, h), const Radius.circular(7));
+      canvas.drawRRect(box, Paint()..color = labelColor(l.kind));
+      tp.paint(canvas, Offset(left + 6, top + 3));
+    }
   }
 
   @override
-  bool shouldRepaint(RoutePainter old) => old.pts != pts;
+  bool shouldRepaint(RoutePainter old) => old.pts != pts || old.labels != labels;
 }
 
 /// Ảnh tổng kết để chia sẻ lên mạng xã hội.
@@ -150,4 +179,46 @@ class ShareCard extends StatelessWidget {
       ),
     );
   }
+}
+
+String labelText(MapLabel l) => switch (l.kind) {
+      LabelKind.start => '● ${l.text}',
+      LabelKind.end => l.text.isEmpty ? '🏁' : '🏁 ${l.text}',
+      LabelKind.mid => l.text,
+    };
+
+Color labelColor(LabelKind k) => switch (k) {
+      LabelKind.start => const Color(0xE62E7D32),
+      LabelKind.end => const Color(0xE6C62828),
+      LabelKind.mid => const Color(0xD9000000),
+    };
+
+/// Nhãn địa danh đặt trên bản đồ (flutter_map MarkerLayer)
+class MapLabelChip extends StatelessWidget {
+  final MapLabel l;
+  const MapLabelChip(this.l, {super.key});
+  @override
+  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            color: labelColor(l.kind),
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(color: Colors.white70, width: 0.8),
+          ),
+          child: Text(labelText(l),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
+        ),
+        const SizedBox(height: 2),
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.black54)),
+        ),
+      ]);
 }

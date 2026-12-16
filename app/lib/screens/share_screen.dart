@@ -7,6 +7,7 @@ import '../guard.dart';
 import '../models.dart';
 import '../places.dart';
 import '../sharing.dart';
+import '../storage.dart';
 import '../widgets.dart';
 
 enum CardSize { square, story }
@@ -30,6 +31,33 @@ class _ShareScreenState extends State<ShareScreen> {
   CardStyle _style = CardStyle.dark;
   Map<String, String> _installed = {}; // tên app -> gói đã cài
   bool _busy = false;
+  late Ride _r = widget.ride;
+  bool _showPlaces = true;
+  String? _geoProgress;
+
+  List<MapLabel> get _labels =>
+      _showPlaces ? mapLabels(_r.places, _r.latLngs, max: 6) : const [];
+
+  Future<void> _lookup() async {
+    final before = Sharing.caption(_r);
+    final marks = await lookupRoute(_r.points,
+        alive: () => mounted,
+        progress: (n, t) => setState(() => _geoProgress = 'Đang tra địa danh $n/$t…'));
+    if (!mounted) return;
+    if (marks.isEmpty) {
+      setState(() => _geoProgress = null);
+      _snack('Chưa tra được địa danh – kiểm tra kết nối mạng.');
+      return;
+    }
+    final updated = _r.withPlaces(marks);
+    await RideStore.save(updated);
+    if (!mounted) return;
+    setState(() {
+      _r = updated;
+      _geoProgress = null;
+      if (_caption.text == before) _caption.text = Sharing.caption(updated);
+    });
+  }
 
   @override
   void initState() {
@@ -65,7 +93,7 @@ class _ShareScreenState extends State<ShareScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   Future<String> _image() => Sharing.capture(
-      _key, 'hanh_trinh_${widget.ride.id}_${_size.name}_${_style.name}');
+      _key, 'hanh_trinh_${widget.ride.id}_${_size.name}_${_style.name}_${_labels.length}');
 
   Future<void> _run(Future<void> Function() f) async {
     if (_busy) return;
@@ -124,8 +152,8 @@ class _ShareScreenState extends State<ShareScreen> {
                 width: 360,
                 height: h,
                 child: _style == CardStyle.dark
-                    ? _DarkCard(widget.ride, story: _size == CardSize.story)
-                    : _MapCard(widget.ride, story: _size == CardSize.story),
+                    ? _DarkCard(_r, _labels, story: _size == CardSize.story)
+                    : _MapCard(_r, _labels, story: _size == CardSize.story),
               ),
             ),
           ),
@@ -151,6 +179,21 @@ class _ShareScreenState extends State<ShareScreen> {
             ),
           ]),
         ),
+        if (_r.places.isNotEmpty)
+          SwitchListTile(
+            title: const Text('Hiện địa danh trên ảnh'),
+            value: _showPlaces,
+            onChanged: (v) => setState(() => _showPlaces = v),
+          )
+        else
+          ListTile(
+            leading: const Icon(Icons.travel_explore),
+            title: Text(_geoProgress ?? 'Chuyến này chưa có địa danh'),
+            trailing: _geoProgress == null
+                ? TextButton(onPressed: _lookup, child: const Text('Tra địa danh'))
+                : const SizedBox(
+                    width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: TextField(
@@ -189,7 +232,7 @@ class _ShareScreenState extends State<ShareScreen> {
             _AppButton('Lưu ảnh', Icons.download, const Color(0xFF3A3F47), _busy ? null : _save),
             _AppButton('Khác…', Icons.more_horiz, const Color(0xFF3A3F47), _busy ? null : _other),
             _AppButton('GPX', Icons.route, const Color(0xFF3A3F47),
-                _busy ? null : () => _run(() => Sharing.shareGpx(widget.ride))),
+                _busy ? null : () => _run(() => Sharing.shareGpx(_r))),
           ]),
         ),
         const Padding(
@@ -295,8 +338,9 @@ class _Numbers extends StatelessWidget {
 
 class _DarkCard extends StatelessWidget {
   final Ride r;
+  final List<MapLabel> labels;
   final bool story;
-  const _DarkCard(this.r, {required this.story});
+  const _DarkCard(this.r, this.labels, {required this.story});
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(18),
@@ -309,7 +353,7 @@ class _DarkCard extends StatelessWidget {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _Header(r),
-          Expanded(child: CustomPaint(painter: RoutePainter(r.latLngs), size: Size.infinite)),
+          Expanded(child: CustomPaint(painter: RoutePainter(r.latLngs, labels), size: Size.infinite)),
           _Numbers(r, story),
         ]),
       );
@@ -317,8 +361,9 @@ class _DarkCard extends StatelessWidget {
 
 class _MapCard extends StatelessWidget {
   final Ride r;
+  final List<MapLabel> labels;
   final bool story;
-  const _MapCard(this.r, {required this.story});
+  const _MapCard(this.r, this.labels, {required this.story});
   @override
   Widget build(BuildContext context) {
     final pts = r.latLngs;
@@ -337,6 +382,16 @@ class _MapCard extends StatelessWidget {
             PolylineLayer(polylines: [
               Polyline(points: pts, strokeWidth: 7, color: Colors.black54),
               Polyline(points: pts, strokeWidth: 4.5, color: kAccent),
+            ]),
+            MarkerLayer(markers: [
+              for (final l in labels)
+                Marker(
+                  point: l.pos,
+                  width: 150,
+                  height: 36,
+                  alignment: Alignment.topCenter,
+                  child: Align(alignment: Alignment.bottomCenter, child: MapLabelChip(l)),
+                ),
             ]),
           ],
         ),
