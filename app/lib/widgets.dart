@@ -15,15 +15,64 @@ const kPanel = Color(0xFF1A1D22);
 const kStart = Color(0xFF2ED573);
 const kDanger = Color(0xFFFF4757);
 
-TileLayer osmTiles() => TileLayer(
-      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+/// Bản đồ nền CARTO Voyager (dữ liệu OpenStreetMap). Không dùng thẳng tile.openstreetmap.org
+/// vì một số nhà mạng (VNPT) chặn tên miền openstreetmap.org.
+/// [retina]: ô ảnh 512 px cho ảnh chia sẻ nét; [provider]: để biết khi nào tải xong.
+TileLayer osmTiles({bool retina = false, TileProvider? provider}) => TileLayer(
+      urlTemplate:
+          'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}${retina ? '@2x' : ''}.png',
+      subdomains: const ['a', 'b', 'c', 'd'],
       userAgentPackageName: 'com.hanhtrinh.hanh_trinh',
+      maxNativeZoom: 20,
+      tileProvider: provider,
     );
 
+const kMapCredit = '© OpenStreetMap © CARTO';
+
 Widget osmAttribution() => const SimpleAttributionWidget(
-      source: Text('© OpenStreetMap'),
+      source: Text(kMapCredit),
       backgroundColor: Colors.black54,
     );
+
+/// Theo dõi các ô bản đồ đang tải, để chụp ảnh chia sẻ khi bản đồ đã hiện đủ.
+class TrackedTileProvider extends NetworkTileProvider {
+  final pending = ValueNotifier<int>(0);
+  int requested = 0, failed = 0;
+
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
+    final img = super.getImage(coordinates, options);
+    requested++;
+    pending.value++;
+    final stream = img.resolve(ImageConfiguration.empty);
+    late final ImageStreamListener l;
+    var done = false;
+    void finish(bool ok) {
+      if (done) return;
+      done = true;
+      if (!ok) failed++;
+      pending.value--;
+      Future.microtask(() => stream.removeListener(l));
+    }
+
+    l = ImageStreamListener((_, _) => finish(true), onError: (_, _) => finish(false));
+    stream.addListener(l);
+    return img;
+  }
+
+  /// Chờ tới khi không còn ô nào đang tải (true), hoặc hết [timeout] (false).
+  Future<bool> waitIdle(Duration timeout) async {
+    final end = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(end)) {
+      if (requested > 0 && pending.value == 0) {
+        await Future.delayed(const Duration(milliseconds: 350)); // cho khung hình vẽ xong
+        if (pending.value == 0) return true;
+      }
+      await Future.delayed(const Duration(milliseconds: 150));
+    }
+    return false;
+  }
+}
 
 class Stat extends StatelessWidget {
   final String label, value, unit;
@@ -69,7 +118,7 @@ class RoutePainter extends CustomPainter {
     final minX = xs.reduce(min), maxX = xs.reduce(max);
     final minY = ys.reduce(min), maxY = ys.reduce(max);
     final w = max(maxX - minX, 1e-6), h = max(maxY - minY, 1e-6);
-    const pad = 20.0;
+    const pad = 26.0;
     final scale = min((size.width - 2 * pad) / w, (size.height - 2 * pad) / h);
     final ox = (size.width - w * scale) / 2, oy = (size.height - h * scale) / 2;
     Offset at(int i) => Offset(ox + (xs[i] - minX) * scale, oy + (ys[i] - minY) * scale);
@@ -185,10 +234,11 @@ String labelText(MapLabel l) => switch (l.kind) {
       LabelKind.start => '● ${l.text}',
       LabelKind.end => l.text.isEmpty ? '🏁' : '🏁 ${l.text}',
       LabelKind.mid => l.text,
+      LabelKind.loop => '● ${l.text} 🏁',
     };
 
 Color labelColor(LabelKind k) => switch (k) {
-      LabelKind.start => const Color(0xE62E7D32),
+      LabelKind.start || LabelKind.loop => const Color(0xE62E7D32),
       LabelKind.end => const Color(0xE6C62828),
       LabelKind.mid => const Color(0xD9000000),
     };

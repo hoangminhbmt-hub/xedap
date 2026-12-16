@@ -34,6 +34,9 @@ class _ShareScreenState extends State<ShareScreen> {
   late Ride _r = widget.ride;
   bool _showPlaces = true;
   String? _geoProgress;
+  String? _waitMsg; // đang chờ bản đồ tải
+  TrackedTileProvider _tiles = TrackedTileProvider();
+  String _tilesFor = '';
 
   List<MapLabel> get _labels =>
       _showPlaces ? mapLabels(_r.places, _r.latLngs, max: 6) : const [];
@@ -92,8 +95,31 @@ class _ShareScreenState extends State<ShareScreen> {
   void _snack(String m) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
-  Future<String> _image() => Sharing.capture(
-      _key, 'hanh_trinh_${widget.ride.id}_${_size.name}_${_style.name}_${_labels.length}');
+  /// Chụp thẻ; kiểu Bản đồ thì chờ các ô bản đồ tải xong trước.
+  Future<String> _image() async {
+    if (_style == CardStyle.map) {
+      setState(() => _waitMsg = 'Đang tải bản đồ…');
+      var ok = await _tiles.waitIdle(const Duration(seconds: 8));
+      while (!ok && mounted) {
+        final more = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Bản đồ chưa tải xong'),
+            content: const Text('Mạng đang chậm hoặc mất mạng. Gửi luôn ảnh hiện tại hay chờ thêm?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Gửi luôn')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Chờ thêm')),
+            ],
+          ),
+        );
+        if (more != true) break;
+        ok = await _tiles.waitIdle(const Duration(seconds: 8));
+      }
+      if (mounted) setState(() => _waitMsg = null);
+    }
+    return Sharing.capture(
+        _key, 'hanh_trinh_${widget.ride.id}_${_size.name}_${_style.name}_${_labels.length}');
+  }
 
   Future<void> _run(Future<void> Function() f) async {
     if (_busy) return;
@@ -138,6 +164,14 @@ class _ShareScreenState extends State<ShareScreen> {
     final t = widget.target;
     final apps = socialApps.where((a) => _installed.containsKey(a.name)).toList();
     final h = _size == CardSize.square ? 360.0 : 640.0;
+    final story = _size == CardSize.story;
+    // Mỗi lần dựng lại bản đồ (đổi khổ / kiểu) cần bộ theo dõi ô bản đồ mới:
+    // TileLayer tự huỷ tile provider khi bị gỡ.
+    final mk = '${_size.name}-${_style.name}';
+    if (mk != _tilesFor) {
+      _tilesFor = mk;
+      _tiles = TrackedTileProvider();
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Chia sẻ chuyến đi')),
       body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
@@ -145,18 +179,32 @@ class _ShareScreenState extends State<ShareScreen> {
           height: MediaQuery.sizeOf(context).height * 0.48,
           color: Colors.black,
           padding: const EdgeInsets.all(12),
-          child: FittedBox(
-            child: RepaintBoundary(
-              key: _key,
-              child: SizedBox(
-                width: 360,
-                height: h,
-                child: _style == CardStyle.dark
-                    ? _DarkCard(_r, _labels, story: _size == CardSize.story)
-                    : _MapCard(_r, _labels, story: _size == CardSize.story),
+          child: Stack(alignment: Alignment.center, children: [
+            FittedBox(
+              child: RepaintBoundary(
+                key: _key,
+                child: SizedBox(
+                  width: 360,
+                  height: h,
+                  child: _style == CardStyle.dark
+                      ? _DarkCard(_r, _labels, story: story)
+                      : _MapCard(_r, _labels, _tiles, story: story, key: ValueKey(mk)),
+                ),
               ),
             ),
-          ),
+            if (_waitMsg != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                    color: Colors.black87, borderRadius: BorderRadius.circular(12)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const SizedBox(
+                      width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox(width: 10),
+                  Text(_waitMsg!),
+                ]),
+              ),
+          ]),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -179,13 +227,22 @@ class _ShareScreenState extends State<ShareScreen> {
             ),
           ]),
         ),
-        if (_r.places.isNotEmpty)
+        if (_r.places.isNotEmpty) ...[
           SwitchListTile(
             title: const Text('Hiện địa danh trên ảnh'),
             value: _showPlaces,
             onChanged: (v) => setState(() => _showPlaces = v),
-          )
-        else
+          ),
+          if (streetsOf(_r.places).isEmpty)
+            ListTile(
+              dense: true,
+              title: Text(_geoProgress ?? 'Chuyến này chưa có tên đường'),
+              trailing: _geoProgress == null
+                  ? TextButton(onPressed: _lookup, child: const Text('Tra lại'))
+                  : const SizedBox(
+                      width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+        ] else
           ListTile(
             leading: const Icon(Icons.travel_explore),
             title: Text(_geoProgress ?? 'Chuyến này chưa có địa danh'),
@@ -282,7 +339,8 @@ class _AppButton extends StatelessWidget {
 
 class _Header extends StatelessWidget {
   final Ride r;
-  const _Header(this.r);
+  final bool showRoute;
+  const _Header(this.r, {this.showRoute = true});
   @override
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -297,7 +355,7 @@ class _Header extends StatelessWidget {
           ]),
           const SizedBox(height: 2),
           Text(fmtDate(r.start), style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          if (r.places.isNotEmpty) ...[
+          if (showRoute && r.places.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text('📍 ${routeText(r.places, max: 4)}',
                 maxLines: 2,
@@ -308,30 +366,73 @@ class _Header extends StatelessWidget {
       );
 }
 
+/// Số liệu: Story thì chữ lớn nhiều dòng, ảnh vuông thì gọn một hàng.
 class _Numbers extends StatelessWidget {
   final Ride r;
   final bool story;
   const _Numbers(this.r, this.story);
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    final km = Text.rich(TextSpan(children: [
+      TextSpan(
+          text: fmtKm(r.distanceM),
+          style: TextStyle(fontSize: story ? 64 : 40, fontWeight: FontWeight.w900, height: 1)),
+      const TextSpan(text: ' km', style: TextStyle(fontSize: 18, color: Colors.white70)),
+    ]));
+    if (story) {
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text.rich(TextSpan(children: [
-            TextSpan(
-                text: fmtKm(r.distanceM),
-                style: TextStyle(
-                    fontSize: story ? 64 : 46, fontWeight: FontWeight.w900, height: 1)),
-            const TextSpan(text: ' km', style: TextStyle(fontSize: 18, color: Colors.white70)),
-          ])),
+          km,
           const SizedBox(height: 10),
           Wrap(spacing: 18, runSpacing: 8, children: [
             Stat('Thời gian', fmtDur(r.movingSec)),
             Stat('Trung bình', fmtNum(r.avgKmh), 'km/h'),
             Stat('Tối đa', fmtNum(r.maxKmh), 'km/h'),
-            if (story || r.mode == VehicleMode.moto) Stat('Leo dốc', '${r.elevGain.round()}', 'm'),
+            Stat('Leo dốc', '${r.elevGain.round()}', 'm'),
             if (r.mode == VehicleMode.bike) Stat('Calo', '${r.kcal.round()}', 'kcal'),
           ]),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        km,
+        const SizedBox(height: 8),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          _Mini('Thời gian', fmtDur(r.movingSec)),
+          _Mini('Trung bình', fmtNum(r.avgKmh), 'km/h'),
+          _Mini('Tối đa', fmtNum(r.maxKmh), 'km/h'),
+          r.mode == VehicleMode.bike
+              ? _Mini('Calo', '${r.kcal.round()}', 'kcal')
+              : _Mini('Leo dốc', '${r.elevGain.round()}', 'm'),
+        ]),
+      ],
+    );
+  }
+}
+
+class _Mini extends StatelessWidget {
+  final String label, value, unit;
+  const _Mini(this.label, this.value, [this.unit = '']);
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: Colors.white60)),
+          Text.rich(
+            TextSpan(children: [
+              TextSpan(text: value),
+              if (unit.isNotEmpty)
+                TextSpan(text: ' $unit', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+            ]),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            maxLines: 1,
+          ),
         ],
       );
 }
@@ -343,7 +444,7 @@ class _DarkCard extends StatelessWidget {
   const _DarkCard(this.r, this.labels, {required this.story});
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(18),
+        padding: EdgeInsets.fromLTRB(18, 16, 18, story ? 18 : 14),
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -352,8 +453,9 @@ class _DarkCard extends StatelessWidget {
           ),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _Header(r),
-          Expanded(child: CustomPaint(painter: RoutePainter(r.latLngs, labels), size: Size.infinite)),
+          _Header(r, showRoute: story || labels.isEmpty),
+          Expanded(
+              child: CustomPaint(painter: RoutePainter(r.latLngs, labels), size: Size.infinite)),
           _Numbers(r, story),
         ]),
       );
@@ -362,26 +464,30 @@ class _DarkCard extends StatelessWidget {
 class _MapCard extends StatelessWidget {
   final Ride r;
   final List<MapLabel> labels;
+  final TrackedTileProvider tiles;
   final bool story;
-  const _MapCard(this.r, this.labels, {required this.story});
+  const _MapCard(this.r, this.labels, this.tiles, {required this.story, super.key});
   @override
   Widget build(BuildContext context) {
     final pts = r.latLngs;
+    final showRoute = story || labels.isEmpty;
     return Stack(fit: StackFit.expand, children: [
       if (pts.length > 1)
         FlutterMap(
           options: MapOptions(
             initialCameraFit: CameraFit.coordinates(
               coordinates: pts,
-              padding: EdgeInsets.fromLTRB(30, 70, 30, story ? 230 : 170),
+              // chừa chỗ cho tiêu đề ở trên (và nhãn), dải số liệu ở dưới
+              padding: EdgeInsets.fromLTRB(28, showRoute ? 100 : 82, 28, story ? 270 : 150),
+              maxZoom: 17,
             ),
             interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
           ),
           children: [
-            osmTiles(),
+            osmTiles(retina: true, provider: tiles),
             PolylineLayer(polylines: [
               Polyline(points: pts, strokeWidth: 7, color: Colors.black54),
-              Polyline(points: pts, strokeWidth: 4.5, color: kAccent),
+              Polyline(points: pts, strokeWidth: 4.5, color: const Color(0xFFFF6B00)),
             ]),
             MarkerLayer(markers: [
               for (final l in labels)
@@ -395,28 +501,39 @@ class _MapCard extends StatelessWidget {
             ]),
           ],
         ),
-      const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: [0, 0.18, 0.55, 1],
-            colors: [Color(0xDD000000), Color(0x00000000), Color(0x00000000), Color(0xF0000000)],
+      // Dải tối phía trên cho tiêu đề
+      const Align(
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          height: 90,
+          width: double.infinity,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xE6000000), Color(0x00000000)],
+              ),
+            ),
           ),
         ),
       ),
-      Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _Header(r),
-          const Spacer(),
-          _Numbers(r, story),
-        ]),
+      Positioned(left: 18, right: 18, top: 16, child: _Header(r, showRoute: showRoute)),
+      // Dải số liệu ở đáy, nền tối đặc để đọc rõ
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        child: Container(
+          color: const Color(0xE6101215),
+          padding: EdgeInsets.fromLTRB(18, 12, 18, story ? 22 : 16),
+          child: _Numbers(r, story),
+        ),
       ),
       const Positioned(
         right: 6,
-        bottom: 4,
-        child: Text('© OpenStreetMap', style: TextStyle(fontSize: 8, color: Colors.white54)),
+        bottom: 2,
+        child: Text(kMapCredit, style: TextStyle(fontSize: 8, color: Colors.white54)),
       ),
     ]);
   }

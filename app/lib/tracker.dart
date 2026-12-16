@@ -103,8 +103,9 @@ class Tracker extends ChangeNotifier {
 
   void _addMark(Place r, LatLng c) {
     final prev = places.isEmpty ? null : places.last;
-    if (prev != null && prev.ward == r.ward && prev.province == r.province) return;
-    places.add(PlaceMark(r.ward, r.province, distance / 1000, c.latitude, c.longitude, DateTime.now()));
+    if (prev != null && prev.sameAs(r)) return;
+    places.add(PlaceMark(
+        r.ward, r.province, distance / 1000, c.latitude, c.longitude, DateTime.now(), r.street));
     if (prev == null) return; // điểm xuất phát: không đọc
     final level = AppSettings.i.placeVoice;
     if (r.province.isNotEmpty && r.province != prev.province && level >= 1) {

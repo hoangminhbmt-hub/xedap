@@ -64,6 +64,18 @@ class _SummaryScreenState extends State<SummaryScreen> {
           ] else ...[
             Text(routeText(r.places, max: 8),
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            if (streetsOf(r.places).isEmpty)
+              _geoProgress == null
+                  ? TextButton.icon(
+                      onPressed: _backfill,
+                      icon: const Icon(Icons.travel_explore),
+                      label: const Text('Tra lại để có tên đường'))
+                  : Text(_geoProgress!, style: const TextStyle(color: Colors.white70)),
+            if (streetsOf(r.places).isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text('Các đường đã đi: ${streetsOf(r.places).join(', ')}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            ],
             const SizedBox(height: 8),
             for (final m in r.places)
               Padding(
@@ -75,7 +87,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                         style: const TextStyle(color: Colors.white60, fontSize: 13)),
                   ),
                   Expanded(
-                    child: Text([m.ward, m.province].where((s) => s.isNotEmpty).join(', '),
+                    child: Text([shortStreet(m.street), m.ward, m.province].where((s) => s.isNotEmpty).join(', '),
                         style: const TextStyle(fontSize: 14)),
                   ),
                 ]),
@@ -170,24 +182,13 @@ class _SummaryScreenState extends State<SummaryScreen> {
                     Polyline(points: pts, strokeWidth: 5, color: Colors.deepOrange),
                   ]),
                   MarkerLayer(markers: [
-                    for (final m in r.places)
+                    for (final l in mapLabels(r.places, pts, max: 8))
                       Marker(
-                        point: LatLng(m.lat, m.lng),
-                        width: 130,
-                        height: 26,
+                        point: l.pos,
+                        width: 150,
+                        height: 36,
                         alignment: Alignment.topCenter,
-                        child: Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.75),
-                                borderRadius: BorderRadius.circular(8)),
-                            child: Text(shortPlace(m.ward.isNotEmpty ? m.ward : m.province),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                          ),
-                        ),
+                        child: Align(alignment: Alignment.bottomCenter, child: MapLabelChip(l)),
                       ),
                   ]),
                   osmAttribution(),

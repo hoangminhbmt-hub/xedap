@@ -16,15 +16,26 @@ class Place {
   String get line => [street, ward, province].where((s) => s.isNotEmpty).join(' · ');
 }
 
-/// Mốc trên lộ trình: chỗ bắt đầu vào một phường/xã mới.
+/// Mốc trên lộ trình: chỗ bắt đầu vào một đường hoặc phường/xã mới.
 class PlaceMark {
-  final String ward, province;
+  final String ward, province, street;
   final double km, lat, lng;
   final DateTime t;
-  PlaceMark(this.ward, this.province, this.km, this.lat, this.lng, this.t);
+  PlaceMark(this.ward, this.province, this.km, this.lat, this.lng, this.t, [this.street = '']);
 
-  Map<String, dynamic> toJson() =>
-      {'w': ward, 'p': province, 'k': km, 'a': lat, 'o': lng, 't': t.millisecondsSinceEpoch};
+  /// Cùng đường (hoặc không rõ đường) và cùng phường/xã: không cần mốc mới
+  bool sameAs(Place r) =>
+      ward == r.ward && province == r.province && (r.street.isEmpty || street == r.street);
+
+  Map<String, dynamic> toJson() => {
+        'w': ward,
+        'p': province,
+        if (street.isNotEmpty) 's': street,
+        'k': km,
+        'a': lat,
+        'o': lng,
+        't': t.millisecondsSinceEpoch
+      };
 
   factory PlaceMark.fromJson(Map<String, dynamic> j) => PlaceMark(
         j['w'] as String,
@@ -33,7 +44,28 @@ class PlaceMark {
         (j['a'] as num).toDouble(),
         (j['o'] as num).toDouble(),
         DateTime.fromMillisecondsSinceEpoch(j['t'] as int),
+        (j['s'] as String?) ?? '',
       );
+}
+
+/// "Đường Lê Duẩn" -> "Lê Duẩn"
+String shortStreet(String s) {
+  for (final p in const ['Đường ', 'đường ', 'Phố ', 'Quốc lộ ', 'Tỉnh lộ ']) {
+    if (s.startsWith(p) && s.length > p.length) {
+      return p.startsWith('Quốc') ? 'QL${s.substring(p.length)}' : p.startsWith('Tỉnh') ? 'TL${s.substring(p.length)}' : s.substring(p.length);
+    }
+  }
+  return s;
+}
+
+/// Các đường đã đi, theo thứ tự, không lặp liền nhau
+List<String> streetsOf(List<PlaceMark> marks) {
+  final out = <String>[];
+  for (final m in marks) {
+    final s = shortStreet(m.street);
+    if (s.isNotEmpty && !out.contains(s)) out.add(s);
+  }
+  return out;
 }
 
 /// Bỏ chữ "Phường", "Xã"... cho gọn: "Phường Bến Thành" -> "Bến Thành".
@@ -129,7 +161,7 @@ class Geo {
 
 // ---------------- Nhãn địa danh trên ảnh ----------------
 
-enum LabelKind { start, mid, end }
+enum LabelKind { start, mid, end, loop }
 
 class MapLabel {
   final LatLng pos;
@@ -138,27 +170,15 @@ class MapLabel {
   const MapLabel(this.pos, this.text, this.kind);
 }
 
-/// Chọn tối đa [max] nhãn: điểm đầu, điểm cuối và các mốc giữa cách đều nhau;
-/// bỏ nhãn đứng quá sát nhãn đã chọn (dưới 9% đường chéo khung lộ trình).
+/// Chọn tối đa [max] nhãn: điểm đầu, điểm cuối và các mốc giữa cách đều nhau.
+/// Đi trong 1–2 phường/xã thì mốc giữa là tên đường; đi xa thì là tên phường/xã.
+/// Điểm đầu và cuối gần nhau (đi vòng) thì gộp một nhãn; bỏ nhãn đứng quá sát nhau.
 List<MapLabel> mapLabels(List<PlaceMark> marks, List<LatLng> route, {int max = 6}) {
   if (marks.isEmpty || route.length < 2) return [];
-  String n(PlaceMark m) => shortPlace(m.ward.isNotEmpty ? m.ward : m.province);
-  final startName = n(marks.first), endName = n(marks.last);
-  final out = <MapLabel>[MapLabel(route.first, startName, LabelKind.start)];
-  final end = MapLabel(route.last, endName == startName ? '' : endName, LabelKind.end);
-
-  // Mốc giữa: bỏ mốc đầu (trùng điểm xuất phát), bỏ trùng tên với nhãn đã có
-  final mids = <PlaceMark>[];
-  for (final m in marks.skip(1)) {
-    final t = n(m);
-    if (t.isEmpty || t == startName || t == endName) continue;
-    if (mids.any((x) => n(x) == t)) continue;
-    mids.add(m);
-  }
-  final room = max - 2;
-  final picked = mids.length <= room
-      ? mids
-      : [for (var i = 0; i < room; i++) mids[((i + 0.5) * mids.length / room).floor()]];
+  String area(PlaceMark m) => shortPlace(m.ward.isNotEmpty ? m.ward : m.province);
+  final areas = {for (final m in marks) area(m)}..remove('');
+  final byStreet = areas.length <= 2 && marks.any((m) => m.street.isNotEmpty);
+  String mid(PlaceMark m) => byStreet ? shortStreet(m.street) : area(m);
 
   var minLat = route.first.latitude, maxLat = minLat;
   var minLng = route.first.longitude, maxLng = minLng;
@@ -170,17 +190,39 @@ List<MapLabel> mapLabels(List<PlaceMark> marks, List<LatLng> route, {int max = 6
   }
   const dist = Distance();
   final diag = dist(LatLng(minLat, minLng), LatLng(maxLat, maxLng));
-  bool clear(LatLng p) => out.every((l) => dist(l.pos, p) > diag * 0.09);
+  final gap = diag * 0.12;
 
-  if (end.text.isEmpty || clear(end.pos)) out.add(end);
+  final startName = area(marks.first), endName = area(marks.last);
+  final out = <MapLabel>[];
+  if (dist(route.first, route.last) < gap) {
+    // Đi vòng: một nhãn "● A 🏁" (hoặc "● A → B 🏁" nếu khác nơi)
+    out.add(MapLabel(route.first,
+        endName == startName ? startName : '$startName → $endName', LabelKind.loop));
+  } else {
+    out.add(MapLabel(route.first, startName, LabelKind.start));
+    out.add(MapLabel(route.last, endName == startName ? '' : endName, LabelKind.end));
+  }
+
+  final used = {startName, endName};
+  final mids = <PlaceMark>[];
+  for (final m in marks.skip(byStreet ? 0 : 1)) {
+    final t = mid(m);
+    if (t.isEmpty || used.contains(t)) continue;
+    used.add(t);
+    mids.add(m);
+  }
+  final room = max - out.length;
+  final picked = mids.length <= room
+      ? mids
+      : [for (var i = 0; i < room; i++) mids[((i + 0.5) * mids.length / room).floor()]];
   for (final m in picked) {
     final p = LatLng(m.lat, m.lng);
-    if (clear(p)) out.add(MapLabel(p, n(m), LabelKind.mid));
+    if (out.every((l) => dist(l.pos, p) > gap)) out.add(MapLabel(p, mid(m), LabelKind.mid));
   }
   return out;
 }
 
-/// Tra địa danh cho chuyến đã lưu (đi lúc mất mạng, chuyến cũ): lấy mẫu mỗi ~500 m, tối đa ~60 lần tra.
+/// Tra địa danh cho chuyến đã lưu (đi lúc mất mạng, chuyến cũ): lấy mẫu mỗi ~250 m, tối đa ~80 lần tra.
 Future<List<PlaceMark>> lookupRoute(List<TrackPoint> pts,
     {void Function(int done, int total)? progress, bool Function()? alive}) async {
   if (pts.isEmpty) return [];
@@ -189,12 +231,12 @@ Future<List<PlaceMark>> lookupRoute(List<TrackPoint> pts,
   var d = 0.0, lastD = 0.0;
   for (var i = 1; i < pts.length; i++) {
     d += dist(LatLng(pts[i - 1].lat, pts[i - 1].lng), LatLng(pts[i].lat, pts[i].lng));
-    if (d - lastD >= 500 || i == pts.length - 1) {
+    if (d - lastD >= 250 || i == pts.length - 1) {
       samples.add((i, d));
       lastD = d;
     }
   }
-  final step = samples.length > 60 ? samples.length / 60 : 1.0;
+  final step = samples.length > 80 ? samples.length / 80 : 1.0;
   final picked = [for (var k = 0.0; k < samples.length; k += step) samples[k.floor()]];
   if (picked.last != samples.last) picked.add(samples.last);
   final marks = <PlaceMark>[];
@@ -205,8 +247,8 @@ Future<List<PlaceMark>> lookupRoute(List<TrackPoint> pts,
     final p = pts[i];
     final r = await Geo.lookup(p.lat, p.lng);
     if (r == null) continue;
-    if (marks.isNotEmpty && marks.last.ward == r.ward && marks.last.province == r.province) continue;
-    marks.add(PlaceMark(r.ward, r.province, dd / 1000, p.lat, p.lng, p.time));
+    if (marks.isNotEmpty && marks.last.sameAs(r)) continue;
+    marks.add(PlaceMark(r.ward, r.province, dd / 1000, p.lat, p.lng, p.time, r.street));
   }
   return marks;
 }
