@@ -121,6 +121,10 @@ App **Hành Trình** (thư mục `app/`, viết bằng Flutter) gồm:
 - **Chạy:** bản đồ, tốc độ, quãng đường, calo, leo dốc; thông báo **giọng nói tiếng Việt** qua tai nghe Bluetooth; cảnh báo vượt tốc độ; tự tạm dừng; SOS.
 - **Canh xe:** toàn bộ phần XeDap Guard cũ (giữ nguyên mã Kotlin `GuardService`, còi kênh báo thức, màn hình đỏ khi khoá máy). Tắt màn hình, khoá máy vẫn canh và hú còi. Cách canh, ngưỡng, vùng an toàn giống hệt trang web.
 - **Lịch sử + chia sẻ:** ảnh tổng kết (khổ vuông hoặc Story, nền tối hoặc bản đồ) gửi thẳng vào Facebook, Messenger, Zalo, Instagram, TikTok; lưu ảnh; xuất GPX cho Strava/Garmin.
+- **Địa danh:** khi chạy hiện tên đường · phường/xã · tỉnh/thành, đọc "Bạn đang vào phường…" khi sang địa bàn mới (Tắt / Tỉnh-thành / Phường-xã, riêng xe đạp và xe máy). Chuyến đi lưu các mốc địa danh và tên đường; Tổng kết hiện lộ trình "A → B → C" và các đường đã đi; ảnh chia sẻ gắn nhãn tên lên bản đồ (không đè nhau). Chuyến cũ: bấm **Tra địa danh**.
+- **Đi xe ↔ canh xe:** bấm Bắt đầu tự tắt canh; kết thúc thì hỏi *Bật canh ngay / Tự bật khi tôi đi xa / Không*; lưu chỗ đỗ xe; **Tìm xe** (bản đồ, khoảng cách, chỉ đường); lịch sử báo động; canh xe đọc cảnh báo bằng giọng nói ngay cả khi khoá máy.
+- **Phát hiện té ngã:** va mạnh rồi dừng hẳn → đếm ngược 30 giây kèm còi; không bấm **TÔI ỔN** thì tự nhắn SMS vị trí cho tối đa 3 người thân (tuỳ chọn tự gọi người đầu tiên). Cài đặt → Phát hiện té ngã: độ nhạy, số người thân, **Thử cảnh báo**.
+- **Tắt hẳn (tiết kiệm pin):** dải màu trên thanh tab – 🟢 *Đang chạy nền: …* / ⚪ *Không chạy nền – không tốn pin*. Bấm dải màu, nút **⏻ Tắt hẳn** trên thông báo, hoặc nhấn giữ biểu tượng app → **Tắt hẳn**: lưu chuyến đang ghi, ngắt canh xe, đọc "Đã tắt hẳn Hành Trình", đóng app. Mở lại thì canh xe không tự bật.
 
 Chạy trên Android 8 trở lên. **Gỡ app XeDap Guard cũ** trước khi dùng (mạch chỉ kết nối một thiết bị mỗi lúc).
 
@@ -135,12 +139,17 @@ Chạy trên Android 8 trở lên. **Gỡ app XeDap Guard cũ** trước khi dù
 **Dùng hằng ngày:** bật công tắc xe → app **tự kết nối** → tab Canh xe bật **🔒 Canh xe** → tắt màn hình, cất máy. Đi xe: tắt Canh xe, sang tab **Chạy** bấm **Bắt đầu**.
 
 - Báo động: còi phát bằng kênh **báo thức** – máy để im lặng / rung vẫn kêu. Bấm **🔇 TẮT ÂM THANH** (màn hình đỏ, thông báo, hoặc tab Canh xe).
-- **Không vuốt tắt app trong Đa nhiệm** khi đang canh. Muốn dừng hẳn: **Dừng chạy nền**.
+- **Không vuốt tắt app trong Đa nhiệm** khi đang canh (vuốt cũng không tắt phần chạy nền). Muốn dừng hẳn: **⏻ Tắt hẳn**.
 - Dùng app thì **đóng trang web** – mạch chỉ kết nối một thiết bị mỗi lúc.
 
 **Build:** push thay đổi trong `app/` lên GitHub → GitHub Actions build (xem tab *Actions*) → tải lại link ở bước 1, cài đè.
 Khoá ký APK cố định lưu trong GitHub Secrets (`XEDAP_KEYSTORE_B64`, `XEDAP_STORE_PASSWORD`, `XEDAP_KEY_ALIAS`, `XEDAP_KEY_PASSWORD`); thiếu Secrets thì Actions vẫn build nhưng không tạo bản phát hành.
-Build trên máy: `cd app` → `flutter build apk --release --split-per-abi --target-platform android-arm64` (cần `app/android/key.properties` trỏ tới khoá ký – file này không đưa lên GitHub).
+Build trên máy: `cd app` → `flutter build apk --release --split-per-abi --target-platform android-arm64` (cần `app/android/key.properties` trỏ tới khoá ký – file này không đưa lên GitHub). Kiểm tra: `flutter test`.
+**Giữ kỹ khoá ký** (`hanhtrinh.keystore`): mất khoá thì bản mới không cài đè được, phải gỡ app và mất lịch sử chuyến đi.
+
+**Bản đồ và địa danh:** bản đồ nền dùng **CARTO Voyager** (dữ liệu © OpenStreetMap) vì DNS của VNPT chặn tên miền `openstreetmap.org`. Tra địa danh dùng dịch vụ có sẵn của Android, dự phòng OpenStreetMap Nominatim (không dùng được trên mạng VNPT). Tên phường/xã, tỉnh/thành sau sáp nhập 2025 có thể chưa cập nhật hết.
+
+**Phiên bản:** mỗi bản đánh mốc `vX.Y.Z` trên GitHub (tab *Tags*). 1.3.0 – Tắt hẳn; 1.2.x – địa danh, tên đường, ảnh chia sẻ chi tiết, leo dốc chính xác hơn; 1.1.0 – liên kết đi xe/canh xe, Tìm xe, té ngã; 1.0.0 – gộp ghi hành trình + canh xe.
 
 ## Thời gian dùng pin (4 pin AA 2.000 mAh, ước tính)
 
@@ -166,5 +175,6 @@ Service `6e7a1001-3c2b-4b8e-9a1f-58c5e1a0b001` – yêu cầu ghép đôi PIN + 
 - Không có còi trên xe: điện thoại ngoài tầm Bluetooth (10–30 m) hoặc trang bị tắt thì **không có gì báo động**.
 - Trang web: trình duyệt dừng khi tắt màn hình hoặc chuyển ứng dụng lâu, không tự mở, không chạy nền → dùng **app Hành Trình** để canh khi tắt màn hình.
 - App Hành Trình: một số máy vẫn có thể tắt app nếu chưa làm đủ bước "Hướng dẫn chạy nền". iPhone chưa có app.
+- Té ngã: chỉ phát hiện khi đang ghi chuyến; tự gọi chỉ được khi app đang mở trên màn hình (SMS thì vẫn gửi khi khoá máy). Leo dốc đo bằng GPS nên chỉ gần đúng.
 - Kẻ trộm tắt công tắc: điện thoại báo "mất kết nối" nếu đang canh và còn trong tầm – vẫn nên giấu công tắc.
 - Mạch chỉ kết nối **một thiết bị** mỗi lúc (điện thoại hoặc máy tính bảng).
