@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_off_short">Tắt hẳn</string>
+    <string name="shortcut_off_long">Tắt hẳn Hành Trình (không chạy nền)</string>
+</resources>

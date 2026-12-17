@@ -240,7 +240,7 @@ class Tracker extends ChangeNotifier {
     notifyListeners();
   }
 
-  Ride? stop() {
+  Ride? stop({bool speak = true}) {
     if (state == TrackState.idle) return null;
     _tick();
     _sub?.cancel();
@@ -268,9 +268,11 @@ class Tracker extends ChangeNotifier {
       points: List.of(points),
       places: List.of(places),
     );
-    Voice.say('Kết thúc hành trình. Tổng quãng đường ${sayKm(distance)}. '
-        'Thời gian ${sayDur(movingSec)}. Tốc độ trung bình ${sayKmh(ride.avgKmh)}. '
-        'Tốc độ tối đa ${sayKmh(maxKmh)}.');
+    if (speak) {
+      Voice.say('Kết thúc hành trình. Tổng quãng đường ${sayKm(distance)}. '
+          'Thời gian ${sayDur(movingSec)}. Tốc độ trung bình ${sayKmh(ride.avgKmh)}. '
+          'Tốc độ tối đa ${sayKmh(maxKmh)}.');
+    }
     notifyListeners();
     return ride;
   }

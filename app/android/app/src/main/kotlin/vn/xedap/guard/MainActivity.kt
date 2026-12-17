@@ -60,12 +60,14 @@ class MainActivity : FlutterActivity() {
             override fun onListen(args: Any?, sink: EventChannel.EventSink) {
                 events = sink
                 GuardService.listeners.add(listener)
+                GuardService.onShutdown = { runOnUiThread { events?.success(mapOf("shutdown" to true)) } }
                 schedulePush()
             }
 
             override fun onCancel(args: Any?) {
                 events = null
                 GuardService.listeners.remove(listener)
+                GuardService.onShutdown = null
             }
         })
     }
@@ -169,6 +171,7 @@ class MainActivity : FlutterActivity() {
         when (call.method) {
             "state" -> result.success(state())
             "takeTab" -> { result.success(pendingTab); pendingTab = null }
+            "exitApp" -> { result.success(null); finishAndRemoveTask() }
             "start" -> {
                 if (!hasBtPermissions()) { result.success(false); return }
                 prefs.stopped = false

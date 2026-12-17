@@ -16,6 +16,9 @@ class Guard extends ChangeNotifier {
   /// Gọi khi cần chuyển sang tab Canh xe (bấm vào thông báo canh xe).
   final openTab = ValueNotifier<String?>(null);
 
+  /// Bấm "Tắt hẳn" trên thông báo canh xe (tăng mỗi lần bấm)
+  final shutdownReq = ValueNotifier<int>(0);
+
   bool get running => s['running'] == true;
   bool get connected => s['connected'] == true;
   bool get linked => s['linked'] == true;
@@ -48,6 +51,10 @@ class Guard extends ChangeNotifier {
   void init() {
     _ev.receiveBroadcastStream().listen((e) {
       final m = Map<String, dynamic>.from(e as Map);
+      if (m['shutdown'] == true) {
+        shutdownReq.value++;
+        return;
+      }
       if (m.containsKey('openTab')) {
         openTab.value = m['openTab'] as String?;
         return;
@@ -122,6 +129,9 @@ class Guard extends ChangeNotifier {
   Future<void> mute() => _call('mute');
   Future<void> testSiren() => _call('testSiren');
   Future<void> sleepBike() => _call('sleepBike');
+
+  /// Đóng app và bỏ khỏi danh sách ứng dụng gần đây
+  static Future<void> exitApp() => _call('exitApp');
   Future<void> enableBt() => _call('enableBt');
   Future<void> ignoreBattery() => _call('ignoreBattery');
   Future<void> fullScreenSetting() => _call('fullScreenSetting');

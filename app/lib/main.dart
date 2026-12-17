@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'guard.dart';
+import 'power.dart';
 import 'screens/crash_screen.dart';
 import 'screens/guard_screen.dart';
 import 'screens/history_screen.dart';
@@ -37,7 +38,10 @@ class HanhTrinhApp extends StatelessWidget {
           surface: kPanel,
           error: kDanger,
         ),
-        appBarTheme: const AppBarTheme(backgroundColor: kBg, centerTitle: false),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: kBg,
+          centerTitle: false,
+        ),
       ),
       home: const Home(),
     );
@@ -57,6 +61,7 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     Guard.i.openTab.addListener(_openTab);
+    Guard.i.shutdownReq.addListener(_fromNotification);
     Guard.i.init();
     Tracker.i.crash.addListener(_onCrash);
   }
@@ -66,13 +71,26 @@ class _HomeState extends State<Home> {
   Future<void> _onCrash() async {
     if (_crashOpen) return;
     _crashOpen = true;
-    await Navigator.of(context).push(MaterialPageRoute(
-        fullscreenDialog: true, builder: (_) => CrashScreen(test: Tracker.i.crashIsTest)));
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => CrashScreen(test: Tracker.i.crashIsTest),
+      ),
+    );
     _crashOpen = false;
   }
 
+  // Bấm "Tắt hẳn" trên thông báo: người dùng đã chọn rồi, tắt luôn không hỏi lại
+  void _fromNotification() => shutdownApp();
+
   void _openTab() {
     if (Guard.i.openTab.value == 'guard') setState(() => _tab = 1);
+    // Lối tắt "Tắt hẳn" khi nhấn giữ biểu tượng app
+    if (Guard.i.openTab.value == 'shutdown') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showShutdownSheet(context);
+      });
+    }
     Guard.i.openTab.value = null;
   }
 
@@ -90,22 +108,39 @@ class _HomeState extends State<Home> {
       ),
       bottomNavigationBar: ListenableBuilder(
         listenable: Guard.i,
-        builder: (context, _) => NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
-          backgroundColor: kPanel,
-          destinations: [
-            const NavigationDestination(icon: Icon(Icons.speed), label: 'Chạy'),
-            NavigationDestination(
-              icon: Badge(
-                isLabelVisible: Guard.i.guard || Guard.i.siren,
-                backgroundColor: Guard.i.siren ? kDanger : const Color(0xFF2ECC71),
-                child: const Icon(Icons.shield_outlined),
-              ),
-              label: 'Canh xe',
+        builder: (context, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PowerStrip(onPower: () => showShutdownSheet(context)),
+            NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: (i) => setState(() => _tab = i),
+              backgroundColor: kPanel,
+              destinations: [
+                const NavigationDestination(
+                  icon: Icon(Icons.speed),
+                  label: 'Chạy',
+                ),
+                NavigationDestination(
+                  icon: Badge(
+                    isLabelVisible: Guard.i.guard || Guard.i.siren,
+                    backgroundColor: Guard.i.siren
+                        ? kDanger
+                        : const Color(0xFF2ECC71),
+                    child: const Icon(Icons.shield_outlined),
+                  ),
+                  label: 'Canh xe',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.history),
+                  label: 'Lịch sử',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.tune),
+                  label: 'Cài đặt',
+                ),
+              ],
             ),
-            const NavigationDestination(icon: Icon(Icons.history), label: 'Lịch sử'),
-            const NavigationDestination(icon: Icon(Icons.tune), label: 'Cài đặt'),
           ],
         ),
       ),

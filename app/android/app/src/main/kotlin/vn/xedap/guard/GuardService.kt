@@ -65,6 +65,9 @@ class GuardService : Service() {
         /** Màn hình chính đang mở (để bật màn hình báo động ngay) */
         var uiVisible = false
 
+        /** Ứng dụng đang mở thì giao cho Flutter tắt hẳn (lưu chuyến đang ghi, đọc thông báo, đóng app) */
+        var onShutdown: (() -> Unit)? = null
+
         /** Hàm vẽ lại giao diện, gọi trên luồng chính */
         val listeners = mutableSetOf<() -> Unit>()
 
@@ -158,7 +161,12 @@ class GuardService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopGuardService()
+                // Nút "Tắt hẳn" trên thông báo
+                val ui = onShutdown
+                if (ui != null) ui() else {
+                    speak("Đã tắt hẳn Hành Trình. Ứng dụng không còn chạy nền.")
+                    stopGuardService(if (ttsReady && prefs.guardVoice) 3500L else 0L)
+                }
                 return START_NOT_STICKY
             }
             ACTION_MUTE -> {
@@ -314,7 +322,7 @@ class GuardService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent())
-            .addAction(Notification.Action.Builder(null as Icon?, "Dừng chạy nền",
+            .addAction(Notification.Action.Builder(null as Icon?, "⏻ Tắt hẳn",
                 pi(11, Intent(this, GuardService::class.java).setAction(ACTION_STOP), false)).build())
         if (siren.playing) {
             b.addAction(Notification.Action.Builder(null as Icon?, "🔇 Tắt âm thanh",
@@ -727,9 +735,10 @@ class GuardService : Service() {
         scheduleReconnect(1500)
     }
 
-    /** Dừng hẳn chạy nền (nút "Dừng chạy nền") */
-    fun stopGuardService() {
+    /** Dừng hẳn chạy nền (nút "Tắt hẳn"); [extraDelay]: chờ đọc xong câu thông báo */
+    fun stopGuardService(extraDelay: Long = 0L) {
         prefs.stopped = true
+        prefs.armAway = false
         if (linked && guard) send("DISARM")
         handler.postDelayed({
             manualClose = true
@@ -739,7 +748,7 @@ class GuardService : Service() {
             guard = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
-        }, if (linked) 600L else 0L)
+        }, maxOf(extraDelay, if (linked) 600L else 0L))
     }
 
     // ---------- Các bước sau khi nối: đọc trạng thái (để điện thoại hỏi PIN) -> bật notify ----------

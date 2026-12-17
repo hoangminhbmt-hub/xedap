@@ -51,6 +51,8 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Nhấn giữ biểu tượng app: lối tắt "Tắt hẳn" -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
         </activity>
 
         <!-- Màn hình báo động đỏ (hiện cả khi máy khoá) -->

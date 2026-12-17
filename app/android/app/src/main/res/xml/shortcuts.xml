@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shutdown"
+        android:enabled="true"
+        android:icon="@drawable/ic_power"
+        android:shortcutShortLabel="@string/shortcut_off_short"
+        android:shortcutLongLabel="@string/shortcut_off_long">
+        <!-- targetPackage phải là applicationId (không dùng được ${applicationId} trong file này) -->
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.hanhtrinh.hanh_trinh"
+            android:targetClass="vn.xedap.guard.MainActivity">
+            <extra android:name="tab" android:value="shutdown"/>
+        </intent>
+    </shortcut>
+</shortcuts>
