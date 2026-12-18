@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'models.dart';
 import 'places.dart';
 import 'storage.dart';
+import 'weather.dart';
 
 /// Địa điểm nổi bật dọc cung đường (chợ, trường, chùa, bệnh viện…), lấy từ OpenStreetMap.
 class Poi {
@@ -204,7 +205,8 @@ class Enrich {
   static final _skip = <String, Completer<List<Poi>?>>{};
 
   static bool needed(Ride r) =>
-      r.points.length > 10 && (r.pois == null || streetsOf(r.places).length < 2 && !r.streetsTried);
+      r.points.length > 10 &&
+      (r.pois == null || r.weather == null || streetsOf(r.places).length < 2 && !r.streetsTried);
 
   /// Chạy một lần cho mỗi chuyến (gọi lại khi đang chạy thì dùng chung kết quả)
   static Future<Ride> run(Ride r, {void Function(String msg)? progress}) =>
@@ -226,6 +228,8 @@ class Enrich {
   static Future<Ride> _run(Ride r, void Function(String)? progress) async {
     final needStreets = streetsOf(r.places).length < 2 && !r.streetsTried;
     final needPois = r.pois == null;
+    // Thời tiết lúc đạp: chạy song song, lỗi mạng thì lần sau lấy lại
+    final weatherF = r.weather == null ? fetchWeather(r) : Future<Weather?>.value(null);
     var streetMsg = '', poiMsg = '';
     void say() => progress?.call([streetMsg, poiMsg].where((m) => m.isNotEmpty).join(' · '));
 
@@ -263,7 +267,9 @@ class Enrich {
           streetsTried: true);
     }
     if (pois != null) out = out.copyWith(pois: pois);
-    if (needStreets || pois != null) await RideStore.save(out);
+    final wx = await weatherF.timeout(const Duration(seconds: 20), onTimeout: () => null);
+    if (wx != null) out = out.copyWith(weather: wx);
+    if (needStreets || pois != null || wx != null) await RideStore.save(out);
     return out;
   }
 }

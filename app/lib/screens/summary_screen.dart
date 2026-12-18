@@ -9,6 +9,7 @@ import '../models.dart';
 import '../sharing.dart';
 import '../storage.dart';
 import '../widgets.dart';
+import '../segments.dart';
 import 'route_map_screen.dart';
 import 'share_screen.dart';
 
@@ -104,7 +105,8 @@ class _SummaryScreenState extends State<SummaryScreen> {
                   : Text(_geoProgress!, style: const TextStyle(color: Colors.white70)),
             if (streetsOf(r.places).isNotEmpty) ...[
               const SizedBox(height: 6),
-              Text('Các đường đã đi: ${streetsOf(r.places).join(', ')}',
+              Text(
+                  'Các đoạn đường: ${routeSegments(r.latLngs, r.places).map((s) => '${s.name} ${fmtNum(s.meters / 1000)} km').join(' → ')}',
                   style: const TextStyle(color: Colors.white70, fontSize: 13)),
             ],
             const SizedBox(height: 8),
@@ -256,6 +258,22 @@ class _SummaryScreenState extends State<SummaryScreen> {
               ]),
             ),
           _route(r),
+          if (r.weather != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: kPanel, borderRadius: BorderRadius.circular(16)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Thời tiết lúc đạp',
+                    style: TextStyle(color: kAccent, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                WeatherText(r, fontSize: 15, oneLine: false),
+                const SizedBox(height: 4),
+                const Text('Open-Meteo, số liệu cả khu vực – có thể lệch 1–2° so với trên đường.',
+                    style: TextStyle(color: Colors.white38, fontSize: 11)),
+              ]),
+            ),
           if ((r.pois ?? const []).isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),

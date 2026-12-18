@@ -1,0 +1,92 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hanh_trinh/models.dart';
+import 'package:hanh_trinh/places.dart';
+import 'package:hanh_trinh/segments.dart';
+import 'package:hanh_trinh/weather.dart';
+
+/// Lộ trình chữ Z: đi Đông 4 km (Nguyễn Tất Thành), rẽ Bắc 1 km (Lê Duẩn), rẽ Đông 3,5 km (Y Jút)
+(List<TrackPoint>, List<double>) zRoute() {
+  const lat0 = 12.66, lng0 = 108.03;
+  const mLat = 1 / 110574.0, mLng = 1 / 108640.0; // độ cho 1 m ở vĩ độ ~12,7
+  final t0 = DateTime(2026, 12, 19, 5);
+  final pts = <TrackPoint>[];
+  final km = <double>[];
+  var x = 0.0, y = 0.0, d = 0.0;
+  void add() {
+    pts.add(TrackPoint(lat0 + y * mLat, lng0 + x * mLng, 500, 4, t0.add(Duration(seconds: pts.length * 5))));
+    km.add(d / 1000);
+  }
+
+  add();
+  for (final (dx, dy, len) in [(1.0, 0.0, 4000.0), (0.0, 1.0, 1000.0), (1.0, 0.0, 3500.0)]) {
+    for (var s = 20.0; s <= len; s += 20) {
+      x += dx * 20;
+      y += dy * 20;
+      d += 20;
+      add();
+    }
+  }
+  return (pts, km);
+}
+
+PlaceMark mark(List<TrackPoint> pts, List<double> km, double atKm, String street) {
+  final i = km.indexWhere((k) => k >= atKm);
+  return PlaceMark('Tân Lập', 'Đắk Lắk', km[i], pts[i].lat, pts[i].lng, pts[i].time, street);
+}
+
+void main() {
+  final (pts, km) = zRoute();
+  final marks = [
+    mark(pts, km, 0, 'Đường Nguyễn Tất Thành'),
+    mark(pts, km, 2.0, 'Lê Hồng Phong'), // tra nhầm sang đường cắt ngang
+    mark(pts, km, 2.25, 'Đường Nguyễn Tất Thành'),
+    mark(pts, km, 4.2, 'Lê Duẩn'), // mẫu tra sau chỗ rẽ thật (km 4,0)
+    mark(pts, km, 5.25, 'Y Jút'),
+  ];
+  final ll = [for (final p in pts) p.latLng];
+
+  test('chia đoạn: gộp mốc tra nhầm, ranh giới đặt đúng chỗ rẽ', () {
+    final segs = routeSegments(ll, marks);
+    expect(segs.map((s) => s.name), ['Nguyễn Tất Thành', 'Lê Duẩn', 'Y Jút']);
+    expect(segs[0].meters / 1000, closeTo(4.0, 0.1));
+    expect(segs[1].meters / 1000, closeTo(1.0, 0.1));
+    expect(segs[2].meters / 1000, closeTo(3.5, 0.1));
+  });
+
+  test('chỉ ghi đoạn dài (≥ 3 km và ≥ 15% chuyến)', () {
+    final long = longSegments(routeSegments(ll, marks));
+    expect(long.map((s) => s.name), ['Nguyễn Tất Thành', 'Y Jút']);
+    expect(segmentText(long.first), 'Nguyễn Tất Thành · 4,0 km');
+  });
+
+  test('nhãn ảnh: km đoạn dài trước, rồi tên đường xuất phát và về đích', () {
+    final r = Ride(
+        id: 'z', mode: VehicleMode.bike, start: pts.first.time, distanceM: 8500, maxKmh: 30,
+        elevGain: 0, kcal: 200, movingSec: 1800, elapsedSec: 1800, points: pts, places: marks);
+    final l = shareLabels(r);
+    expect(l.map((e) => e.kind), [LabelKind.seg, LabelKind.seg, LabelKind.start, LabelKind.end]);
+    expect(l[2].text, 'Nguyễn Tất Thành');
+    expect(l[3].text, 'Y Jút');
+  });
+
+  test('ngược gió: gió Đông thổi tới, đi về phía Đông 7,5/8,5 km', () {
+    expect(headwindShare(ll, 90), closeTo(7.5 / 8.5, 0.02));
+    expect(headwindShare(ll, 270), closeTo(0, 0.01)); // gió Tây: xuôi gió
+    expect(windDirText(45), 'ĐB');
+    expect(windDirText(350), 'B');
+    final r = Ride(
+        id: 'w', mode: VehicleMode.bike, start: pts.first.time, distanceM: 8500, maxKmh: 30,
+        elevGain: 0, kcal: 200, movingSec: 1800, elapsedSec: 1800, points: pts,
+        weather: const Weather(
+            temp: 22.4, tempMin: 22, tempMax: 23, feels: 21, rain: 0, wind: 14, gust: 25,
+            humidity: 84, code: 3, windDir: 90, uv: 0, aqi: 38));
+    final (temp, rest1, line2) = weatherLines(r)!;
+    expect(temp, '22°');
+    expect(rest1, ' cảm giác 21° · ẩm 84% · nhiều mây · không mưa');
+    expect(line2, 'gió Đ 14 km/h, giật 25 · ngược gió 88% · UV 0 · AQI 38 tốt');
+    // Lưu và đọc lại chuyến đi giữ nguyên thời tiết
+    final back = Ride.fromJson(r.toJson());
+    expect(back.weather!.aqi, 38);
+    expect(back.weather!.windDir, 90);
+  });
+}

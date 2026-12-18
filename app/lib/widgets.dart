@@ -246,7 +246,7 @@ String labelText(MapLabel l) => switch (l.kind) {
       LabelKind.end => l.text.isEmpty ? '🏁' : '🏁 ${l.text}',
       LabelKind.mid => l.text,
       LabelKind.loop => '● ${l.text} 🏁',
-      LabelKind.poi => l.text,
+      LabelKind.poi || LabelKind.seg => l.text,
     };
 
 Color labelColor(LabelKind k) => switch (k) {
@@ -254,6 +254,7 @@ Color labelColor(LabelKind k) => switch (k) {
       LabelKind.end => const Color(0xE6C62828),
       LabelKind.mid => const Color(0xD9000000),
       LabelKind.poi => const Color(0xE61A3A8F),
+      LabelKind.seg => const Color(0xE6101215),
     };
 
 // Phông cố định để ảnh chia sẻ giống nhau trên mọi máy (máy đổi phông hệ thống cũng vậy)
@@ -323,6 +324,7 @@ void paintLeaders(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
 void paintLabels(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
   if (!size.boxed) paintLeaders(canvas, placed, size);
   for (final p in placed) {
+    if (p.label.kind == LabelKind.seg) continue; // viên thuốc tự đánh dấu, không cần chấm
     if (size.boxed && p.label.kind != LabelKind.mid && p.label.kind != LabelKind.poi) continue;
     final r = size.dot / 2;
     canvas.drawCircle(p.point, r + (size.boxed ? 1 : 0.8),
@@ -330,8 +332,18 @@ void paintLabels(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
     canvas.drawCircle(p.point, r, Paint()..color = size.boxed ? Colors.white : dotColor(p.label.kind));
   }
   for (final p in placed) {
-    final at = p.box.topLeft + Offset(size.padX, size.padY);
-    if (size.boxed) {
+    final (px, py) = padFor(p.label, size);
+    final at = p.box.topLeft + Offset(px, py);
+    if (p.label.kind == LabelKind.seg) {
+      final rr = RRect.fromRectAndRadius(p.box, Radius.circular(p.box.height / 2));
+      canvas.drawRRect(rr, Paint()..color = labelColor(LabelKind.seg));
+      canvas.drawRRect(
+          rr,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = max(1.0, size.font * 0.08)
+            ..color = const Color(0x99FFFFFF));
+    } else if (size.boxed) {
       canvas.drawRRect(RRect.fromRectAndRadius(p.box, Radius.circular(size.radius)),
           Paint()..color = labelColor(p.label.kind));
     } else {
@@ -345,6 +357,23 @@ void paintLabels(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
     p.painter.paint(canvas, at);
   }
 }
+
+/// Chữ nhãn km đoạn: tên đường trắng, số km cam đậm; to hơn nhãn thường 25%
+TextSpan segSpan(String text, LabelSize size) {
+  final style = size.style.copyWith(fontSize: size.font * 1.25, fontWeight: FontWeight.w600);
+  final cut = text.lastIndexOf(' · ');
+  if (cut < 0) return TextSpan(text: text, style: style);
+  return TextSpan(style: style, children: [
+    TextSpan(text: text.substring(0, cut + 3)),
+    TextSpan(
+        text: text.substring(cut + 3),
+        style: const TextStyle(color: Color(0xFFFFB74D), fontWeight: FontWeight.w900)),
+  ]);
+}
+
+/// Lề trong của nhãn (ngang, dọc); viên thuốc km đoạn rộng rãi hơn
+(double, double) padFor(MapLabel l, LabelSize size) =>
+    l.kind == LabelKind.seg ? (size.font * 0.7, size.font * 0.25) : (size.padX, size.padY);
 
 class _LabelPainter extends CustomPainter {
   final List<PlacedLabel> placed;
@@ -393,18 +422,22 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
     if (text.isEmpty) continue;
     final pt = project(l.pos);
     if (!area.contains(pt)) continue; // ngoài khung: khỏi đo chữ (đỡ nặng khi kéo bản đồ)
+    final seg = l.kind == LabelKind.seg;
     final tp = TextPainter(
-      text: TextSpan(text: text, style: size.style),
+      text: seg ? segSpan(text, size) : TextSpan(text: text, style: size.style),
       textDirection: TextDirection.ltr,
       maxLines: 1,
-      ellipsis: '…',
-    )..layout(maxWidth: size.maxWidth);
-    final w = tp.width + size.padX * 2, h = tp.height + size.padY * 2;
+      ellipsis: seg ? null : '…',
+    )..layout(maxWidth: seg ? double.infinity : size.maxWidth);
+    final (px, py) = padFor(l, size);
+    final w = tp.width + px * 2, h = tp.height + py * 2;
     final maxLeft = max(area.left, area.right - w);
     final left = (pt.dx - w / 2).clamp(area.left, maxLeft).toDouble();
     // Thử: trên, dưới, phải, trái điểm
     final g = size.gap;
     final spots = [
+      // Km đoạn đường: ưu tiên nằm ngay trên đường đi, giữa đoạn
+      if (seg) Offset(pt.dx - w / 2, pt.dy - h / 2),
       for (final k in route.isEmpty ? const [1.0] : const [1.0, 2.5, 4.5]) ...[
         Offset(left, pt.dy - h - g * k),
         Offset(left, pt.dy + g * k),
@@ -424,7 +457,7 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
       if (box.top < area.top || box.bottom > area.bottom) continue;
       if (box.left < area.left || box.right > area.right) continue;
       if (out.any((o) => o.box.inflate(size.boxed ? 3 : 2).overlaps(box))) continue;
-      if (route.isNotEmpty && onRoute(box)) continue;
+      if (route.isNotEmpty && !(seg && o == spots.first) && onRoute(box)) continue;
       out.add(PlacedLabel(l, pt, box, tp));
       break;
     }

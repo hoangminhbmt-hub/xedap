@@ -3,9 +3,11 @@ import 'package:latlong2/latlong.dart';
 import 'elevation.dart';
 import 'places.dart';
 import 'poi.dart';
+import 'weather.dart';
 
 export 'places.dart' show PlaceMark;
 export 'poi.dart' show Poi;
+export 'weather.dart' show Weather;
 
 enum VehicleMode { bike, moto }
 
@@ -42,8 +44,10 @@ class Ride {
   final List<PlaceMark> places;
   final List<Poi>? pois; // null = chưa tìm địa điểm
   final bool streetsTried; // đã tự tra bù tên đường
+  final Weather? weather; // null = chưa lấy được thời tiết
 
   Ride({
+    this.weather,
     this.places = const [],
     this.pois,
     this.streetsTried = false,
@@ -76,11 +80,14 @@ class Ride {
         if (places.isNotEmpty) 'pl': places.map((p) => p.toJson()).toList(),
         if (pois != null) 'poi': pois!.map((p) => p.toJson()).toList(),
         if (streetsTried) 'st': true,
+        if (weather != null) 'wx': weather!.toJson(),
       };
 
   Ride withPlaces(List<PlaceMark> pl) => copyWith(places: pl);
 
-  Ride copyWith({List<PlaceMark>? places, List<Poi>? pois, bool? streetsTried}) => Ride(
+  Ride copyWith({List<PlaceMark>? places, List<Poi>? pois, bool? streetsTried, Weather? weather}) =>
+      Ride(
+        weather: weather ?? this.weather,
         id: id,
         mode: mode,
         start: start,
@@ -119,6 +126,7 @@ class Ride {
           .toList(),
       pois: (j['poi'] as List?)?.map((e) => Poi.fromJson(e as Map<String, dynamic>)).toList(),
       streetsTried: j['st'] == true,
+      weather: j['wx'] == null ? null : Weather.fromJson(j['wx'] as Map<String, dynamic>),
     );
   }
 }

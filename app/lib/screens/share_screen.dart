@@ -8,6 +8,8 @@ import '../models.dart';
 import '../places.dart';
 import '../poi.dart';
 import '../maplink.dart';
+import '../segments.dart';
+import '../weather.dart';
 import '../sharing.dart';
 import '../storage.dart';
 import '../widgets.dart';
@@ -53,14 +55,9 @@ class _ShareScreenState extends State<ShareScreen> {
   TrackedTileProvider _tiles = TrackedTileProvider();
   String _tilesFor = '';
 
-  // Ảnh bản đồ là ảnh độ phân giải cao: đặt sẵn cả địa điểm nhỏ (bạn bè phóng ảnh lên mới thấy);
-  // ảnh nền tối thì chỉ địa điểm nổi bật.
-  List<MapLabel> get _labels => _showPlaces
-      ? [
-          ...mapLabels(_r.places, _r.latLngs, max: 8),
-          ...poiLabels(_r.pois, maxPrio: _style == CardStyle.map ? 4 : 2),
-        ]
-      : const [];
+  // Ảnh nặng về dữ liệu: chỉ tên đường xuất phát / về đích và km các đoạn đường dài
+  // (không ghi quán xá, trường, chùa… – những thứ đó xem trong app hoặc link bản đồ).
+  List<MapLabel> get _labels => _showPlaces ? shareLabels(_r) : const [];
 
   bool _skipped = false; // đã bấm Bỏ qua
 
@@ -211,7 +208,11 @@ class _ShareScreenState extends State<ShareScreen> {
 
   /// Link bản đồ tương tác: người nhận mở trên trình duyệt, phóng to như Google Maps
   Future<void> _sendLink() => _run(() async {
-        final url = mapLink(_r, [...mapLabels(_r.places, _r.latLngs, max: 10), ...poiLabels(_r.pois)]);
+        final url = mapLink(_r, [
+          ...shareLabels(_r).where((l) => l.kind == LabelKind.seg),
+          ...mapLabels(_r.places, _r.latLngs, max: 10),
+          ...poiLabels(_r.pois),
+        ]);
         final text = '🗺️ Xem bản đồ cung đường, phóng to để thấy tên đường và địa điểm:\n$url';
         await Clipboard.setData(ClipboardData(text: text));
         await Sharing.shareText(text);
@@ -544,7 +545,12 @@ class _Header extends StatelessWidget {
                     fontWeight: FontWeight.w800, color: kAccent, fontSize: 14)),
           ]),
           const SizedBox(height: 2),
-          Text(fmtDate(r.start), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          Text('${fmtDate(r.start)}–${endClock(r)}',
+              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          if (r.weather != null) ...[
+            const SizedBox(height: 3),
+            WeatherText(r, fontSize: 10.5),
+          ],
           if (showRoute && r.places.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text('📍 ${routeText(r.places, max: 4)}',
@@ -644,7 +650,7 @@ class _SlimHeader extends StatelessWidget {
             Text('HÀNH TRÌNH',
                 style: const TextStyle(fontWeight: FontWeight.w900, color: kAccent, fontSize: 11)),
             Expanded(
-              child: Text('  ${fmtDate(r.start)}',
+              child: Text('  ${fmtDate(r.start)}–${endClock(r)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontSize: 10)),
@@ -655,8 +661,67 @@ class _SlimHeader extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white)),
+          if (r.weather != null) ...[
+            const SizedBox(height: 2),
+            WeatherText(r, fontSize: kWxFont),
+          ],
         ],
       );
+}
+
+/// Giờ về (giờ:phút)
+String endClock(Ride r) {
+  final e = r.start.add(Duration(seconds: r.elapsedSec));
+  return '${e.hour.toString().padLeft(2, '0')}:${e.minute.toString().padLeft(2, '0')}';
+}
+
+/// Cỡ chữ thời tiết trên ảnh (nhỏ – nhìn thoáng thấy, phóng ảnh đọc kỹ) và chiều cao 2 dòng
+const kWxFont = 9.5;
+const kWxHeight = 26.0;
+
+/// Hai dòng thời tiết: nhiệt độ cam đậm, ngược gió đỏ nhạt
+class WeatherText extends StatelessWidget {
+  final Ride r;
+  final double fontSize;
+  final Color color;
+  /// true (ảnh chia sẻ): mỗi dòng một hàng; false (trong app): xuống dòng thoải mái
+  final bool oneLine;
+  const WeatherText(this.r,
+      {this.fontSize = 10, this.color = Colors.white, this.oneLine = true, super.key});
+  @override
+  Widget build(BuildContext context) {
+    final l = weatherLines(r);
+    if (l == null) return const SizedBox.shrink();
+    final (temp, rest1, line2) = l;
+    final base = TextStyle(fontSize: fontSize, color: color, height: 1.25);
+    final cut = line2.indexOf('ngược gió');
+    final end = cut < 0 ? -1 : line2.indexOf(' · ', cut);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text.rich(
+          TextSpan(style: base, children: [
+            TextSpan(
+                text: temp,
+                style: const TextStyle(color: Color(0xFFFFB74D), fontWeight: FontWeight.w900)),
+            TextSpan(text: rest1),
+          ]),
+          maxLines: oneLine ? 1 : null,
+          overflow: oneLine ? TextOverflow.ellipsis : null),
+      Text.rich(
+          TextSpan(style: base, children: [
+            if (cut < 0)
+              TextSpan(text: line2)
+            else ...[
+              TextSpan(text: line2.substring(0, cut)),
+              TextSpan(
+                  text: end < 0 ? line2.substring(cut) : line2.substring(cut, end),
+                  style: const TextStyle(color: Color(0xFFFF8A80), fontWeight: FontWeight.w800)),
+              if (end >= 0) TextSpan(text: line2.substring(end)),
+            ],
+          ]),
+          maxLines: oneLine ? 1 : null,
+          overflow: oneLine ? TextOverflow.ellipsis : null),
+    ]);
+  }
 }
 
 /// Số liệu một dòng nhỏ (ảnh bản đồ): km đậm, còn lại chữ nhỏ.
@@ -735,6 +800,7 @@ class _MapCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final pts = r.latLngs;
     final showRoute = story || labels.isEmpty;
+    final wx = r.weather != null ? kWxHeight : 0.0; // dải trên cao thêm cho 2 dòng thời tiết
     // Bản đồ dựng to gấp k lần rồi thu vào khung: mức phóng cao hơn, tên đường và địa điểm
     // nhỏ mà vẫn nét trong ảnh 2160 px – nhìn tổng thể gọn, phóng ảnh lên đọc được.
     const k = 3.0;
@@ -751,7 +817,7 @@ class _MapCard extends StatelessWidget {
                 initialCameraFit: CameraFit.coordinates(
                   coordinates: pts,
                   // chừa chỗ cho tiêu đề ở trên (và nhãn), dải số liệu ở dưới
-                  padding: EdgeInsets.fromLTRB(22, showRoute ? 64 : 46, 22, story ? 80 : 74) * k,
+                  padding: EdgeInsets.fromLTRB(22, (showRoute ? 64 : 46) + wx, 22, story ? 80 : 74) * k,
                   maxZoom: 18,
                 ),
                 interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
@@ -765,7 +831,7 @@ class _MapCard extends StatelessWidget {
                 MapLabelLayer(labels,
                     size: LabelSize.hd,
                     avoid: pts,
-                    keepOut: EdgeInsets.fromLTRB(0, showRoute ? 50 : 32, 0, story ? 70 : 64) * k),
+                    keepOut: EdgeInsets.fromLTRB(0, (showRoute ? 50 : 32) + wx, 0, story ? 70 : 64) * k),
               ],
             ),
           ),
@@ -774,14 +840,18 @@ class _MapCard extends StatelessWidget {
       Align(
         alignment: Alignment.topCenter,
         child: SizedBox(
-          height: showRoute ? 54 : 36,
+          height: (showRoute ? 54 : 36) + wx,
           width: double.infinity,
           child: DecoratedBox(
-            decoration: const BoxDecoration(
+            // Có thời tiết: giữ tối đậm tới hết dòng chữ cuối rồi mới mờ dần
+            decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Color(0xD9000000), Color(0x00000000)],
+                stops: wx > 0 ? const [0, 0.8, 1] : const [0, 1],
+                colors: wx > 0
+                    ? const [Color(0xD9000000), Color(0xC8000000), Color(0x00000000)]
+                    : const [Color(0xD9000000), Color(0x00000000)],
               ),
             ),
           ),

@@ -179,7 +179,8 @@ class Geo {
 
 // ---------------- Nhãn địa danh trên ảnh ----------------
 
-enum LabelKind { start, mid, end, loop, poi }
+/// seg: km một đoạn đường dài ("Y Jút · 3,6 km"), vẽ thành viên thuốc tối nằm trên đường đi
+enum LabelKind { start, mid, end, loop, poi, seg }
 
 class MapLabel {
   final LatLng pos;

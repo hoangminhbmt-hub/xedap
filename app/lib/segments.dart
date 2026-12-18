@@ -1,0 +1,141 @@
+import 'dart:math';
+
+import 'package:latlong2/latlong.dart';
+
+import 'format.dart';
+import 'models.dart';
+import 'places.dart';
+
+/// Một đoạn đường: quãng đi trên cùng một con đường, từ chỗ rẽ vào tới chỗ rẽ ra.
+class Segment {
+  final String name;
+  final double startM, endM;
+  final LatLng mid; // điểm giữa đoạn (theo quãng đường) – chỗ đặt nhãn
+  const Segment(this.name, this.startM, this.endM, this.mid);
+  double get meters => endM - startM;
+}
+
+/// Quãng đường cộng dồn tới từng điểm (mét)
+List<double> cumulative(List<LatLng> pts) {
+  const dist = Distance();
+  final c = List<double>.filled(pts.length, 0);
+  for (var i = 1; i < pts.length; i++) {
+    c[i] = c[i - 1] + dist(pts[i - 1], pts[i]);
+  }
+  return c;
+}
+
+int _indexAt(List<double> cum, double m) {
+  var lo = 0, hi = cum.length - 1;
+  while (lo < hi) {
+    final mid = (lo + hi) >> 1;
+    if (cum[mid] < m) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+/// Độ đổi hướng (0..180) tại điểm i: so hướng ~[span] m trước với ~[span] m sau
+double _turnAt(List<LatLng> pts, List<double> cum, int i, {double span = 40}) {
+  const dist = Distance();
+  final a = _indexAt(cum, max(0, cum[i] - span)), b = _indexAt(cum, cum[i] + span);
+  if (a >= i || b <= i) return 0;
+  var d = (dist.bearing(pts[a], pts[i]) - dist.bearing(pts[i], pts[b])).abs() % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+/// Chia lộ trình thành các đoạn theo tên đường đã tra ([marks]: mốc nơi đổi đường/phường).
+/// Mốc lẻ (tra nhầm sang đường cắt ngang, đoạn < 300 m kẹp giữa hai đoạn cùng tên) được gộp lại.
+/// Ranh giới đoạn đặt ở chỗ rẽ gắt nhất trong khoảng 600 m trước mốc (nếu có), nếu không thì tại mốc.
+List<Segment> routeSegments(List<LatLng> pts, List<PlaceMark> marks) {
+  if (pts.length < 2) return const [];
+  final cum = cumulative(pts);
+  final total = cum.last;
+  // (tên, km bắt đầu) – bỏ mốc không có tên đường (coi như còn trên đường cũ)
+  var raw = <(String, double)>[];
+  for (final m in marks) {
+    final s = shortStreet(m.street);
+    if (s.isEmpty) continue;
+    if (raw.isNotEmpty && raw.last.$1 == s) continue;
+    raw.add((s, raw.isEmpty ? 0 : min(m.km * 1000, total)));
+  }
+  if (raw.isEmpty) return const [];
+  // Gộp mốc lẻ: A – B(ngắn) – A  =>  A
+  var changed = true;
+  while (changed && raw.length >= 3) {
+    changed = false;
+    for (var i = 1; i < raw.length - 1; i++) {
+      final len = raw[i + 1].$2 - raw[i].$2;
+      if (len < 300 && raw[i - 1].$1 == raw[i + 1].$1) {
+        raw = [...raw.sublist(0, i), ...raw.sublist(i + 2)];
+        changed = true;
+        break;
+      }
+    }
+  }
+  // Ranh giới: chỗ rẽ gắt nhất ngay trước mốc
+  final bounds = <double>[0];
+  for (var k = 1; k < raw.length; k++) {
+    final at = raw[k].$2;
+    final from = _indexAt(cum, max(bounds.last + 1, at - 600)), to = _indexAt(cum, at);
+    var best = -1.0, bestI = to;
+    for (var i = from; i <= to; i++) {
+      final t = _turnAt(pts, cum, i);
+      if (t > best) {
+        best = t;
+        bestI = i;
+      }
+    }
+    bounds.add(best >= 35 ? cum[bestI] : at);
+  }
+  bounds.add(total);
+  return [
+    for (var k = 0; k < raw.length; k++)
+      if (bounds[k + 1] > bounds[k])
+        Segment(raw[k].$1, bounds[k], bounds[k + 1], pts[_indexAt(cum, (bounds[k] + bounds[k + 1]) / 2)]),
+  ];
+}
+
+/// Đoạn đủ dài để ghi lên ảnh: ≥ 3 km và ≥ 15% chuyến; tối đa 5 đoạn dài nhất (theo thứ tự đi).
+List<Segment> longSegments(List<Segment> segs, {int maxCount = 5}) {
+  if (segs.isEmpty) return const [];
+  final total = segs.last.endM - segs.first.startM;
+  final ok = segs.where((s) => s.meters >= 3000 && s.meters >= total * 0.15).toList()
+    ..sort((a, b) => b.meters.compareTo(a.meters));
+  final keep = ok.take(maxCount).toSet();
+  return [for (final s in segs) if (keep.contains(s)) s];
+}
+
+String segmentText(Segment s) => '${s.name} · ${fmtNum(s.meters / 1000)} km';
+
+/// Nhãn ảnh chia sẻ: tên đường xuất phát, về đích và km các đoạn dài.
+List<MapLabel> shareLabels(Ride r) {
+  final pts = r.latLngs;
+  if (pts.length < 2) return const [];
+  final segs = routeSegments(pts, r.places);
+  String firstName() => segs.isNotEmpty
+      ? segs.first.name
+      : r.places.isNotEmpty
+          ? shortPlace(r.places.first.ward)
+          : '';
+  String lastName() => segs.isNotEmpty
+      ? segs.last.name
+      : r.places.isNotEmpty
+          ? shortPlace(r.places.last.ward)
+          : '';
+  const dist = Distance();
+  final loop = dist(pts.first, pts.last) < 300;
+  // Km các đoạn dài đặt trước (ưu tiên khi xếp chống đè), rồi tới đầu / cuối
+  return [
+    for (final s in longSegments(segs)) MapLabel(s.mid, segmentText(s), LabelKind.seg),
+    if (loop)
+      MapLabel(pts.first, firstName(), LabelKind.loop)
+    else ...[
+      MapLabel(pts.first, firstName(), LabelKind.start),
+      MapLabel(pts.last, lastName(), LabelKind.end),
+    ],
+  ];
+}

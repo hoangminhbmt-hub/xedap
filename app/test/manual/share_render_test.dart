@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hanh_trinh/models.dart';
 import 'package:hanh_trinh/poi.dart';
 import 'package:hanh_trinh/screens/share_screen.dart';
+import 'package:hanh_trinh/segments.dart';
 import 'package:hanh_trinh/sharing.dart';
 
 Future<void> _font(String family, List<String> files) async {
@@ -36,15 +37,20 @@ void main() {
     final t0 = DateTime(2026, 12, 18, 4, 23);
     final pts = [
       for (var i = 0; i <= 120; i++)
-        TrackPoint(12.6667 + 0.012 * (i / 120) + 0.004 * ((i % 40) / 40), 108.0378 + 0.018 * (i / 120), 500, 4, t0.add(Duration(seconds: i * 20)))
+        TrackPoint(12.6667 + 0.03 * (i / 120) + 0.012 * ((i % 40) / 40), 108.0378 + 0.045 * (i / 120), 500, 4, t0.add(Duration(seconds: i * 20)))
     ];
+    final cum = cumulative([for (final p in pts) p.latLng]);
+    double k(int i) => cum[i] / 1000;
     final ride = Ride(
       id: 'demo', mode: VehicleMode.bike, start: t0, distanceM: 11390, maxKmh: 34, elevGain: 42,
       kcal: 266, movingSec: 2650, elapsedSec: 2700, points: pts, streetsTried: true,
+      weather: const Weather(temp: 22, tempMin: 22, tempMax: 23, feels: 25, rain: 0, wind: 11,
+          gust: 22, humidity: 89, code: 3, windDir: 60, uv: 0, aqi: 27),
       places: [
         PlaceMark('Tân Lập', 'Đắk Lắk', 0, pts[0].lat, pts[0].lng, t0, 'Phan Bội Châu'),
-        PlaceMark('Tân An', 'Đắk Lắk', 5, pts[60].lat, pts[60].lng, t0, 'Nguyễn Tất Thành'),
-        PlaceMark('Buôn Ma Thuột', 'Đắk Lắk', 11, pts[120].lat, pts[120].lng, t0, 'Lê Duẩn'),
+        PlaceMark('Tân Lập', 'Đắk Lắk', k(41), pts[41].lat, pts[41].lng, t0, 'Y Jút'),
+        PlaceMark('Tân An', 'Đắk Lắk', k(80), pts[80].lat, pts[80].lng, t0, 'Nguyễn Tất Thành'),
+        PlaceMark('Buôn Ma Thuột', 'Đắk Lắk', k(118), pts[118].lat, pts[118].lng, t0, 'Lê Duẩn'),
       ],
       pois: [Poi('Công viên Nguyễn Tất Thành', '🌳', 1, pts[40].lat, pts[40].lng, 40), Poi('Chợ Tân Thành', '🛒', 1, pts[90].lat, pts[90].lng, 90),
         Poi('Trường THPT Chu Văn An', '🏫', 2, pts[20].lat, pts[20].lng, 20),
@@ -58,6 +64,10 @@ void main() {
     t.view.devicePixelRatio = 3;
     t.platformDispatcher.textScaleFactorTestValue = double.parse(Platform.environment['SCALE'] ?? '1');
     await t.pumpWidget(MaterialApp(theme: ThemeData.dark().copyWith(textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')), home: RepaintBoundary(key: const ValueKey('screen'), child: ShareScreen(ride, target: socialApps.firstWhere((a) => a.name == 'Zalo')))));
+    // STORY=1: khổ dọc; DARK=1: nền tối
+    await t.pump();
+    if (Platform.environment['STORY'] != null) await t.tap(find.text('Story'));
+    if (Platform.environment['DARK'] != null) await t.tap(find.text('Tối'));
     for (var k = 0; k < 12; k++) {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 700)));
       await t.pump(const Duration(milliseconds: 100));
