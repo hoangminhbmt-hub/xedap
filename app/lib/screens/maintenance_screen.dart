@@ -104,8 +104,8 @@ class _List extends StatelessWidget {
     final mt = Maintenance.i;
     final ch = [
       'Thông báo + giọng nói',
+      if (mt.zaloOn) 'Zalo',
       if (mt.smsOn && mt.smsNumber.isNotEmpty) 'SMS',
-      if (mt.emailOn && mt.emailUser.isNotEmpty) 'Email',
     ];
     return ListView(padding: const EdgeInsets.only(top: 8, bottom: 96), children: [
       Card(

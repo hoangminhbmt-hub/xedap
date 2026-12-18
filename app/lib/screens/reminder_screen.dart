@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../guard.dart';
 import '../maintenance.dart';
 import '../widgets.dart';
+import '../zalo.dart';
 
-/// Cách tự nhắc bảo dưỡng: thông báo + giọng nói (luôn có), SMS và email tự gửi.
+/// Cách tự nhắc bảo dưỡng: thông báo + giọng nói (luôn có), Zalo tự gửi, SMS tự gửi.
 class ReminderScreen extends StatefulWidget {
   const ReminderScreen({super.key});
   @override
@@ -15,41 +15,33 @@ class ReminderScreen extends StatefulWidget {
 class _ReminderScreenState extends State<ReminderScreen> {
   final m = Maintenance.i;
   late final _phone = TextEditingController(text: m.smsNumber);
-  late final _gmail = TextEditingController(text: m.emailUser);
-  late final _to = TextEditingController(text: m.emailTo);
-  final _pw = TextEditingController();
-  bool _hasPw = false, _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    m.hasEmailPassword().then((v) {
-      if (mounted) setState(() => _hasPw = v);
-    });
-  }
+  final _code = TextEditingController();
+  bool _busy = false;
 
   @override
   void dispose() {
     _phone.dispose();
-    _gmail.dispose();
-    _to.dispose();
-    _pw.dispose();
+    _code.dispose();
     super.dispose();
   }
 
   void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
-  Future<void> _saveText() => m.setChannels(
-      number: _phone.text.trim(), user: _gmail.text.trim(), to: _to.text.trim());
+  Future<void> _saveCode() async {
+    final c = _code.text.replaceAll(RegExp(r'\D'), '');
+    if (c.length != 8) {
+      _snack('Mã ghép nối gồm 8 chữ số (hiện ra khi chạy file SQL trên Supabase).');
+      return;
+    }
+    await m.setZaloCode(c);
+    _code.clear();
+    if (mounted) FocusScope.of(context).unfocus();
+    await _test();
+  }
 
   Future<void> _test() async {
     setState(() => _busy = true);
-    await _saveText();
-    if (_pw.text.trim().isNotEmpty) {
-      await m.setEmailPassword(_pw.text);
-      _pw.clear();
-      _hasPw = true;
-    }
+    await m.setChannels(number: _phone.text.trim());
     await m.sendTest();
     if (!mounted) return;
     setState(() => _busy = false);
@@ -69,9 +61,61 @@ class _ReminderScreenState extends State<ReminderScreen> {
                   'chưa reset thì cứ quá thêm 100 km báo lại.'),
             ),
             const Divider(),
+            // ---------- Zalo ----------
+            ListTile(
+              leading: const Icon(Icons.chat, color: Color(0xFF0068FF)),
+              title: const Text('Tự nhắn Zalo', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text(!Zalo.available
+                  ? 'Bản cài này không có kết nối Zalo.'
+                  : m.zaloOn
+                      ? 'ĐANG BẬT – tự gửi qua bot Zalo của bạn (cùng bot hồ cá).'
+                          '${m.zaloQueue.isEmpty ? '' : '\nCòn ${m.zaloQueue.length} tin chờ có mạng để gửi.'}'
+                      : 'Chưa bật – nhập mã ghép nối 8 số bên dưới.'),
+            ),
+            if (Zalo.available)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _code,
+                      keyboardType: TextInputType.number,
+                      maxLength: 8,
+                      decoration: InputDecoration(
+                        labelText: m.zaloOn ? 'Mã ghép nối: đã lưu (nhập để đổi)' : 'Mã ghép nối (8 số)',
+                        border: const OutlineInputBorder(),
+                        counterText: '',
+                      ),
+                      onSubmitted: (_) => _saveCode(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size(80, 56)),
+                    onPressed: _busy ? null : _saveCode,
+                    child: const Text('Lưu'),
+                  ),
+                ]),
+              ),
+            if (Zalo.available && !m.zaloOn)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: kPanel, borderRadius: BorderRadius.circular(12)),
+                  child: const Text(
+                    'Lấy mã (một lần): mở Supabase > SQL Editor, dán file "1-hanh-trinh-zalo.sql", '
+                    'bấm Run. Mã 8 số hiện ở ô kết quả – nhập vào đây rồi bấm Lưu. '
+                    'App sẽ gửi thử ngay một tin Zalo.',
+                    style: TextStyle(fontSize: 13, height: 1.4),
+                  ),
+                ),
+              ),
+            const Divider(height: 32),
+            // ---------- SMS ----------
             SwitchListTile(
               secondary: const Icon(Icons.sms_outlined),
-              title: const Text('Tự nhắn SMS'),
+              title: const Text('Tự nhắn SMS (tuỳ chọn)'),
               subtitle: const Text('Gửi tin nhắn tới số dưới đây (tính phí SMS bình thường)'),
               value: m.smsOn,
               onChanged: (v) async {
@@ -93,83 +137,9 @@ class _ReminderScreenState extends State<ReminderScreen> {
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
                       labelText: 'Số điện thoại nhận nhắc (số của bạn)', border: OutlineInputBorder()),
-                  onChanged: (_) => _saveText(),
+                  onChanged: (v) => m.setChannels(number: v.trim()),
                 ),
               ),
-            const Divider(),
-            SwitchListTile(
-              secondary: const Icon(Icons.email_outlined),
-              title: const Text('Tự gửi email (Gmail)'),
-              subtitle: const Text('Cần Gmail + "mật khẩu ứng dụng" (16 chữ), nhập một lần'),
-              value: m.emailOn,
-              onChanged: (v) => m.setChannels(email: v),
-            ),
-            if (m.emailOn) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: TextField(
-                  controller: _gmail,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                      labelText: 'Gmail của bạn (dùng để gửi)', border: OutlineInputBorder()),
-                  onChanged: (_) => _saveText(),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: TextField(
-                  controller: _pw,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: _hasPw ? 'Mật khẩu ứng dụng: đã lưu (nhập để đổi)' : 'Mật khẩu ứng dụng (16 chữ)',
-                    border: const OutlineInputBorder(),
-                  ),
-                  onSubmitted: (v) async {
-                    if (v.trim().isEmpty) return;
-                    await m.setEmailPassword(v);
-                    _pw.clear();
-                    setState(() => _hasPw = true);
-                    _snack('Đã lưu mật khẩu ứng dụng (cất trong vùng bảo mật của máy).');
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: TextField(
-                  controller: _to,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                      labelText: 'Gửi tới (để trống = gửi cho chính Gmail trên)',
-                      border: OutlineInputBorder()),
-                  onChanged: (_) => _saveText(),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: kPanel, borderRadius: BorderRadius.circular(12)),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Cách lấy mật khẩu ứng dụng Gmail (một lần):',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    const Text(
-                      '1. Tài khoản Google phải bật Xác minh 2 bước.\n'
-                      '2. Bấm nút dưới → đăng nhập Google → đặt tên "Hanh Trinh" → Tạo.\n'
-                      '3. Chép dãy 16 chữ hiện ra, dán vào ô Mật khẩu ứng dụng ở trên, bấm ✓ trên bàn phím.\n'
-                      'Đây KHÔNG phải mật khẩu Gmail chính; xoá được bất cứ lúc nào trong tài khoản Google.',
-                      style: TextStyle(fontSize: 13, height: 1.4),
-                    ),
-                    TextButton.icon(
-                      onPressed: () => launchUrl(Uri.parse('https://myaccount.google.com/apppasswords'),
-                          mode: LaunchMode.externalApplication),
-                      icon: const Icon(Icons.open_in_new),
-                      label: const Text('Mở trang tạo mật khẩu ứng dụng'),
-                    ),
-                  ]),
-                ),
-              ),
-            ],
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),

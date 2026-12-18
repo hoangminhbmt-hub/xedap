@@ -170,6 +170,7 @@ class Tracker extends ChangeNotifier {
           .listen(_onAcc, onError: (_) {});
     }
 
+    Maintenance.i.flushZalo();
     final maint = Maintenance.i.reminder(s.mode);
     Voice.say('${intro}Bắt đầu hành trình ${s.mode.label.toLowerCase()}. ${maint}Chúc bạn thượng lộ bình an.');
     notifyListeners();

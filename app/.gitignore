@@ -46,3 +46,6 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Khoá Supabase (chèn lúc build bằng --dart-define-from-file), không đẩy lên GitHub
+/secrets.json

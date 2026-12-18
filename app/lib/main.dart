@@ -18,6 +18,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppSettings.i.load();
   await Maintenance.i.load();
+  Maintenance.i.flushZalo(); // tin Zalo còn tồn từ lúc mất sóng
   Voice.init();
   runApp(const HanhTrinhApp());
 }

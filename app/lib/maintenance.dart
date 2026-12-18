@@ -2,14 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:mailer/mailer.dart';
-import 'package:mailer/smtp_server/gmail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'format.dart';
 import 'guard.dart';
 import 'models.dart';
 import 'voice.dart';
+import 'zalo.dart';
 
 /// Một hạng mục bảo dưỡng: đếm số km đã đi kể từ lần reset (vừa thay / vừa làm xong).
 class MaintItem {
@@ -78,23 +77,46 @@ class Maintenance extends ChangeNotifier {
   List<MaintItem> dueItems(VehicleMode mode) => _active(mode).where(due).toList();
 
   // ---------- Cách nhắc tự động ----------
-  bool smsOn = false, emailOn = false;
-  String smsNumber = '', emailUser = '', emailTo = '';
+  bool smsOn = false;
+  String smsNumber = '';
   String lastSend = ''; // kết quả lần gửi gần nhất (hiện cho người dùng xem)
+  List<String> zaloQueue = []; // tin Zalo chưa gửi được (mất sóng) – gửi lại sau
+  String _zaloCode = '';
   static const _secure = FlutterSecureStorage();
-  static const _pwKey = 'maint.gmailAppPassword';
+  static const _zaloKey = 'maint.zaloCode';
 
-  Future<bool> hasEmailPassword() async => ((await _secure.read(key: _pwKey)) ?? '').isNotEmpty;
-  Future<void> setEmailPassword(String pw) =>
-      _secure.write(key: _pwKey, value: pw.replaceAll(' ', '').trim());
+  /// Đã nhập mã ghép nối Zalo (và bản cài có kết nối Zalo)
+  bool get zaloOn => _zaloCode.isNotEmpty && Zalo.available;
 
-  Future<void> setChannels({bool? sms, String? number, bool? email, String? user, String? to}) {
+  Future<void> setZaloCode(String code) async {
+    _zaloCode = code.replaceAll(RegExp(r'\D'), '');
+    await _secure.write(key: _zaloKey, value: _zaloCode);
+    await _save();
+  }
+
+  Future<void> setChannels({bool? sms, String? number}) {
     smsOn = sms ?? smsOn;
     smsNumber = number ?? smsNumber;
-    emailOn = email ?? emailOn;
-    emailUser = user ?? emailUser;
-    emailTo = to ?? emailTo;
     return _save();
+  }
+
+  /// Gửi các tin Zalo còn tồn (gọi khi mở app / bắt đầu chuyến). Trả về kết quả tin cuối.
+  bool _flushing = false;
+  Future<String?> flushZalo() async {
+    if (!zaloOn || zaloQueue.isEmpty || _flushing) return null;
+    _flushing = true;
+    String? last;
+    try {
+      while (zaloQueue.isNotEmpty) {
+        last = await Zalo.send(_zaloCode, zaloQueue.first);
+        if (Zalo.retryable(last)) break; // mất mạng: để lần sau
+        zaloQueue.removeAt(0); // gửi xong, hoặc lỗi không thử lại được (sai mã…)
+      }
+      await _save();
+    } finally {
+      _flushing = false;
+    }
+    return last;
   }
 
   static const _key = 'maint.v2';
@@ -104,11 +126,10 @@ class Maintenance extends ChangeNotifier {
       final p = await SharedPreferences.getInstance();
       final raw = p.getString(_key);
       smsOn = p.getBool('maint.smsOn') ?? false;
-      emailOn = p.getBool('maint.emailOn') ?? false;
       smsNumber = p.getString('maint.smsNumber') ?? '';
-      emailUser = p.getString('maint.emailUser') ?? '';
-      emailTo = p.getString('maint.emailTo') ?? '';
       lastSend = p.getString('maint.lastSend') ?? '';
+      zaloQueue = p.getStringList('maint.zaloQueue') ?? [];
+      _zaloCode = (await _secure.read(key: _zaloKey)) ?? '';
       if (raw != null) {
         items = [
           for (final e in jsonDecode(raw) as List) MaintItem.fromJson(e as Map<String, dynamic>),
@@ -124,11 +145,9 @@ class Maintenance extends ChangeNotifier {
       final p = await SharedPreferences.getInstance();
       await p.setString(_key, jsonEncode([for (final m in items) m.toJson()]));
       await p.setBool('maint.smsOn', smsOn);
-      await p.setBool('maint.emailOn', emailOn);
       await p.setString('maint.smsNumber', smsNumber);
-      await p.setString('maint.emailUser', emailUser);
-      await p.setString('maint.emailTo', emailTo);
       await p.setString('maint.lastSend', lastSend);
+      await p.setStringList('maint.zaloQueue', zaloQueue);
     } catch (_) {}
   }
 
@@ -161,7 +180,7 @@ class Maintenance extends ChangeNotifier {
     return out;
   }
 
-  /// Nội dung nhắc (dùng chung cho thông báo, SMS, email)
+  /// Nội dung nhắc (dùng chung cho thông báo, Zalo, SMS)
   String alertText(VehicleMode mode, List<(MaintItem, bool)> alerts) {
     final lines = [
       for (final (m, isDue) in alerts)
@@ -173,7 +192,7 @@ class Maintenance extends ChangeNotifier {
         'Làm xong thì mở app Hành Trình > Cài đặt > Bảo dưỡng, bấm RESET mục đó.';
   }
 
-  /// Tự báo qua mọi kênh đã bật: thông báo điện thoại + giọng nói (luôn có), SMS, email.
+  /// Tự báo qua mọi kênh đã bật: thông báo điện thoại + giọng nói (luôn có), Zalo, SMS.
   Future<void> deliver(VehicleMode mode, List<(MaintItem, bool)> alerts, {bool test = false}) async {
     final anyDue = alerts.any((a) => a.$2);
     final title = '${test ? '[THỬ] ' : ''}🔧 ${mode.label}: '
@@ -184,37 +203,19 @@ class Maintenance extends ChangeNotifier {
         '${alerts.map((a) => '${a.$2 ? 'đã đến hạn' : 'sắp đến hạn'} ${a.$1.name.toLowerCase()}').join(', ')}.',
         force: true);
     final res = <String>[];
+    if (zaloOn) {
+      zaloQueue.add(test ? text.replaceFirst('[Hành Trình] ', '[Hành Trình] [THỬ] ') : text);
+      if (zaloQueue.length > 20) zaloQueue.removeRange(0, zaloQueue.length - 20);
+      res.add(Zalo.explain(await flushZalo() ?? 'mang'));
+    }
     if (smsOn && smsNumber.trim().isNotEmpty) {
       final n = await Guard.sendSms([smsNumber.trim()], text);
       res.add(n > 0 ? 'SMS đã gửi' : 'SMS lỗi (thiếu quyền SMS hoặc mất sóng)');
-    }
-    if (emailOn && emailUser.trim().isNotEmpty) {
-      res.add(await _email(title, text));
     }
     final now = DateTime.now();
     lastSend = '${two(now.hour)}:${two(now.minute)} ${two(now.day)}/${two(now.month)}: '
         '${res.isEmpty ? 'chỉ thông báo trên điện thoại' : res.join(' · ')}';
     await _save();
-  }
-
-  Future<String> _email(String subject, String body) async {
-    final pw = (await _secure.read(key: _pwKey)) ?? '';
-    if (pw.isEmpty) return 'Email lỗi: chưa nhập mật khẩu ứng dụng';
-    final user = emailUser.trim();
-    final msg = Message()
-      ..from = Address(user, 'Hành Trình')
-      ..recipients.add(emailTo.trim().isEmpty ? user : emailTo.trim())
-      ..subject = subject
-      ..text = body;
-    try {
-      await send(msg, gmail(user, pw), timeout: const Duration(seconds: 30));
-      return 'Email đã gửi';
-    } catch (e) {
-      final t = e.toString();
-      return t.contains('535') || t.toLowerCase().contains('auth')
-          ? 'Email lỗi: sai Gmail hoặc mật khẩu ứng dụng'
-          : 'Email lỗi: không gửi được (mạng?)';
-    }
   }
 
   /// Gửi thử qua mọi kênh đã bật
