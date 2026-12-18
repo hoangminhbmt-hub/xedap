@@ -155,8 +155,10 @@ class RoutePainter extends CustomPainter {
       (ll) => Offset(ox + (ll.longitude * cos(lat0) - minX) * scale, oy + (-ll.latitude - minY) * scale),
       Offset.zero & size,
       size: LabelSize.tiny,
+      route: [for (var i = 0; i < pts.length; i += pts.length > 800 ? pts.length ~/ 800 : 1) at(i), at(pts.length - 1)],
     );
     const ls = LabelSize.tiny;
+    paintLeaders(canvas, placed, ls);
     for (final p in placed) {
       if (p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi) {
         canvas.drawCircle(p.point, ls.dot / 2, Paint()..color = Colors.white);
@@ -286,6 +288,35 @@ Color dotColor(LabelKind k) => switch (k) {
       _ => Colors.white,
     };
 
+/// Vẽ đường kẻ mảnh nối chấm với nhãn khi nhãn bị đẩy ra xa (để tránh đường đi)
+void paintLeaders(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
+  final dark = Paint()
+    ..color = const Color(0xB3000000)
+    ..strokeWidth = 1.6
+    ..strokeCap = StrokeCap.round;
+  final light = Paint()
+    ..color = Colors.white
+    ..strokeWidth = 0.7
+    ..strokeCap = StrokeCap.round;
+  for (final p in placed) {
+    final b = p.box;
+    final near = Offset(p.point.dx.clamp(b.left, b.right).toDouble(), p.point.dy.clamp(b.top, b.bottom).toDouble());
+    if ((near - p.point).distance <= size.gap * 1.6) continue;
+    canvas.drawLine(p.point, near, dark);
+    canvas.drawLine(p.point, near, light);
+  }
+}
+
+class _LeaderPainter extends CustomPainter {
+  final List<PlacedLabel> placed;
+  final LabelSize size;
+  _LeaderPainter(this.placed, this.size);
+  @override
+  void paint(Canvas canvas, Size s) => paintLeaders(canvas, placed, size);
+  @override
+  bool shouldRepaint(_LeaderPainter o) => true;
+}
+
 class PlacedLabel {
   final MapLabel label;
   final Offset point;
@@ -296,9 +327,28 @@ class PlacedLabel {
 
 /// Đặt nhãn trên ảnh: thử phía trên điểm, rồi phía dưới; chạm nhãn đã đặt hoặc ra ngoài [area]
 /// thì bỏ. Nhãn đứng trước trong danh sách (đầu/cuối) được ưu tiên.
+/// Đoạn thẳng a-b có cắt (hoặc nằm trong) hình chữ nhật r không
+bool segmentHitsRect(Offset a, Offset b, Rect r) {
+  if (r.contains(a) || r.contains(b)) return true;
+  if (max(a.dx, b.dx) < r.left || min(a.dx, b.dx) > r.right) return false;
+  if (max(a.dy, b.dy) < r.top || min(a.dy, b.dy) > r.bottom) return false;
+  double side(Offset p) => (b.dx - a.dx) * (p.dy - a.dy) - (b.dy - a.dy) * (p.dx - a.dx);
+  final s = [side(r.topLeft), side(r.topRight), side(r.bottomLeft), side(r.bottomRight)];
+  return !(s.every((v) => v > 0) || s.every((v) => v < 0));
+}
+
+/// [route]: đường đi đã chiếu ra toạ độ màn hình – nhãn không được đè lên.
 List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) project, Rect area,
-    {LabelSize size = LabelSize.normal}) {
+    {LabelSize size = LabelSize.normal, List<Offset> route = const []}) {
   final out = <PlacedLabel>[];
+  bool onRoute(Rect box) {
+    final b = box.inflate(3); // nửa bề rộng nét đường
+    for (var i = 1; i < route.length; i++) {
+      if (segmentHitsRect(route[i - 1], route[i], b)) return true;
+    }
+    return false;
+  }
+
   for (final l in labels) {
     final text = labelTextFor(l, size);
     if (text.isEmpty) continue;
@@ -316,16 +366,26 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
     // Thử: trên, dưới, phải, trái điểm
     final g = size.gap;
     final spots = [
-      Offset(left, pt.dy - h - g),
-      Offset(left, pt.dy + g),
-      Offset(pt.dx + g, pt.dy - h / 2),
-      Offset(pt.dx - g - w, pt.dy - h / 2),
+      for (final k in route.isEmpty ? const [1.0] : const [1.0, 2.5, 4.5]) ...[
+        Offset(left, pt.dy - h - g * k),
+        Offset(left, pt.dy + g * k),
+        Offset(pt.dx + g * k, pt.dy - h / 2),
+        Offset(pt.dx - g * k - w, pt.dy - h / 2),
+        // chéo góc: hợp với đoạn đường chạy xiên
+        if (route.isNotEmpty) ...[
+          Offset(pt.dx - g * k - w, pt.dy - h - g * k),
+          Offset(pt.dx + g * k, pt.dy + g * k),
+          Offset(pt.dx + g * k, pt.dy - h - g * k),
+          Offset(pt.dx - g * k - w, pt.dy + g * k),
+        ],
+      ],
     ];
     for (final o in spots) {
       final box = o & Size(w, h);
       if (box.top < area.top || box.bottom > area.bottom) continue;
       if (box.left < area.left || box.right > area.right) continue;
       if (out.any((o) => o.box.inflate(size.boxed ? 3 : 2).overlaps(box))) continue;
+      if (route.isNotEmpty && onRoute(box)) continue;
       out.add(PlacedLabel(l, pt, box, tp));
       break;
     }
@@ -339,16 +399,25 @@ class MapLabelLayer extends StatelessWidget {
   final List<MapLabel> labels;
   final EdgeInsets keepOut;
   final LabelSize size;
+  /// Đường đi: nhãn không đè lên
+  final List<LatLng> avoid;
   const MapLabelLayer(this.labels,
-      {this.keepOut = EdgeInsets.zero, this.size = LabelSize.normal, super.key});
+      {this.keepOut = EdgeInsets.zero, this.size = LabelSize.normal, this.avoid = const [], super.key});
 
   @override
   Widget build(BuildContext context) {
     final cam = MapCamera.of(context);
+    final step = avoid.length > 800 ? avoid.length / 800 : 1.0;
+    final route = [
+      for (var k = 0.0; k < avoid.length; k += step) cam.latLngToScreenOffset(avoid[k.floor()]),
+      if (avoid.isNotEmpty) cam.latLngToScreenOffset(avoid.last),
+    ];
     final placed = placeLabels(labels, cam.latLngToScreenOffset, keepOut.deflateRect(Offset.zero & cam.size),
-        size: size);
+        size: size, route: route);
     return IgnorePointer(
       child: Stack(children: [
+        if (!size.boxed)
+          Positioned.fill(child: CustomPaint(painter: _LeaderPainter(placed, size))),
         for (final p in placed)
           if (!size.boxed || p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi)
             Positioned(

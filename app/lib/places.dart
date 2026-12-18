@@ -84,12 +84,18 @@ String shortPlace(String s) {
   return s;
 }
 
-/// "Bến Thành → Tân Định → Thảo Điền" (dài thì rút gọn ở giữa)
+/// "Bến Thành → Tân Định → Thảo Điền" (dài thì rút gọn ở giữa). Mỗi nơi chỉ ghi một lần –
+/// đi dọc ranh giới hai phường hay bị ghi qua lại (A → B → A → B); đi vòng về chỗ cũ thì
+/// thêm nơi cuối: "A → B → A".
 String routeText(List<PlaceMark> marks, {int max = 5}) {
   final names = <String>[];
   for (final m in marks) {
     final n = shortPlace(m.ward.isNotEmpty ? m.ward : m.province);
-    if (n.isNotEmpty && (names.isEmpty || names.last != n)) names.add(n);
+    if (n.isNotEmpty && !names.contains(n)) names.add(n);
+  }
+  if (marks.isNotEmpty && names.length > 1) {
+    final last = shortPlace(marks.last.ward.isNotEmpty ? marks.last.ward : marks.last.province);
+    if (last.isNotEmpty && last != names.last) names.add(last);
   }
   if (names.length <= max) return names.join(' → ');
   return '${names.take(max - 2).join(' → ')} → … → ${names.last}';

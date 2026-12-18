@@ -189,8 +189,11 @@ List<Poi> _order(List<Poi> pois, int n) {
 }
 
 /// Nhãn địa điểm, theo thứ tự ưu tiên (bộ xếp nhãn sẽ bỏ cái nào chạm nhau).
-List<MapLabel> poiLabels(List<Poi>? pois) => [
+/// [maxPrio]: chỉ lấy địa điểm quan trọng (1 = chợ, di tích, công viên, bệnh viện…;
+/// 2 = trường, chùa, cây xăng…; 3 = khách sạn, ngân hàng; 4 = quán ăn, cà phê).
+List<MapLabel> poiLabels(List<Poi>? pois, {int maxPrio = 4}) => [
       for (final p in pois ?? const <Poi>[])
+        if (p.prio <= maxPrio)
         MapLabel(LatLng(p.lat, p.lng), '${p.icon} ${p.name}', LabelKind.poi),
     ];
 

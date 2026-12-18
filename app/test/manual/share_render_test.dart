@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hanh_trinh/models.dart';
 import 'package:hanh_trinh/poi.dart';
 import 'package:hanh_trinh/screens/share_screen.dart';
+import 'package:hanh_trinh/sharing.dart';
 
 Future<void> _font(String family, List<String> files) async {
   final l = FontLoader(family);
@@ -49,7 +50,7 @@ void main() {
     );
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 3;
-    await t.pumpWidget(MaterialApp(theme: ThemeData.dark().copyWith(textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')), home: ShareScreen(ride)));
+    await t.pumpWidget(MaterialApp(theme: ThemeData.dark().copyWith(textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')), home: RepaintBoundary(key: const ValueKey('screen'), child: ShareScreen(ride, target: socialApps.firstWhere((a) => a.name == 'Zalo')))));
     for (var k = 0; k < 12; k++) {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 700)));
       await t.pump(const Duration(milliseconds: 100));
@@ -60,6 +61,10 @@ void main() {
       final img = await rb.toImage(pixelRatio: 3);
       final png = await img.toByteData(format: ui.ImageByteFormat.png);
       File(Platform.environment['OUT'] ?? 'share_demo.png').writeAsBytesSync(png!.buffer.asUint8List());
+      final sb = t.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('screen')));
+      final si = await sb.toImage(pixelRatio: 1.5);
+      final sp = await si.toByteData(format: ui.ImageByteFormat.png);
+      File((Platform.environment['OUT'] ?? 'share_demo.png').replaceAll('.png', '_screen.png')).writeAsBytesSync(sp!.buffer.asUint8List());
     });
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

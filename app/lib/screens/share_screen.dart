@@ -40,7 +40,7 @@ class _ShareScreenState extends State<ShareScreen> {
   String _tilesFor = '';
 
   List<MapLabel> get _labels =>
-      _showPlaces ? [...mapLabels(_r.places, _r.latLngs, max: 8), ...poiLabels(_r.pois)] : const [];
+      _showPlaces ? [...mapLabels(_r.places, _r.latLngs, max: 8), ...poiLabels(_r.pois, maxPrio: 2)] : const [];
 
   bool _skipped = false; // đã bấm Bỏ qua
 
@@ -203,144 +203,200 @@ class _ShareScreenState extends State<ShareScreen> {
       _tilesFor = mk;
       _tiles = TrackedTileProvider();
     }
+    final others = apps.where((a) => a.name != t?.name).toList();
+    final geoBusy = _geoProgress != null;
     return Scaffold(
-      appBar: AppBar(title: const Text('Chia sẻ chuyến đi')),
-      body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-        Container(
-          height: MediaQuery.sizeOf(context).height * 0.48,
-          color: Colors.black,
-          padding: const EdgeInsets.all(12),
-          child: Stack(alignment: Alignment.center, children: [
-            FittedBox(
-              child: RepaintBoundary(
-                key: _key,
-                child: SizedBox(
-                  width: 360,
-                  height: h,
-                  child: _style == CardStyle.dark
-                      ? _DarkCard(_r, _labels, story: story)
-                      : _MapCard(_r, _labels, _tiles, story: story, key: ValueKey(mk)),
+      appBar: AppBar(
+        title: const Text('Chia sẻ chuyến đi'),
+        actions: [
+          IconButton(
+              tooltip: 'Lưu ảnh vào máy',
+              onPressed: _busy ? null : _save,
+              icon: const Icon(Icons.download)),
+          IconButton(
+              tooltip: 'Xuất GPX (Strava, Garmin)',
+              onPressed: _busy ? null : () => _run(() => Sharing.shareGpx(_r)),
+              icon: const Icon(Icons.route)),
+          IconButton(tooltip: 'Hướng dẫn', onPressed: _help, icon: const Icon(Icons.help_outline)),
+        ],
+      ),
+      // Mọi thứ trong một khung hình: ảnh xem trước co giãn, nút gửi luôn ở đáy
+      body: SafeArea(
+        child: Column(children: [
+          Expanded(
+            child: Container(
+              color: Colors.black,
+              padding: const EdgeInsets.all(8),
+              child: Stack(alignment: Alignment.center, children: [
+                FittedBox(
+                  child: RepaintBoundary(
+                    key: _key,
+                    child: SizedBox(
+                      width: 360,
+                      height: h,
+                      child: _style == CardStyle.dark
+                          ? _DarkCard(_r, _labels, story: story)
+                          : _MapCard(_r, _labels, _tiles, story: story, key: ValueKey(mk)),
+                    ),
+                  ),
+                ),
+                if (_waitMsg != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration:
+                        BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(12)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const SizedBox(
+                          width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                      const SizedBox(width: 10),
+                      Text(_waitMsg!),
+                    ]),
+                  ),
+              ]),
+            ),
+          ),
+          // Đang tra địa danh / chưa có địa danh: một dòng
+          if (geoBusy || _r.places.isEmpty || streetsOf(_r.places).isEmpty)
+            SizedBox(
+              height: 36,
+              child: Row(children: [
+                const SizedBox(width: 16),
+                if (geoBusy)
+                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                else
+                  const Icon(Icons.travel_explore, size: 18, color: Colors.white60),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                      _geoProgress ??
+                          (_r.places.isEmpty ? 'Chuyến này chưa có địa danh' : 'Chuyến này chưa có tên đường'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, color: Colors.white70)),
+                ),
+                geoBusy
+                    ? TextButton(onPressed: _skipped ? null : _skip, child: const Text('Bỏ qua'))
+                    : TextButton(onPressed: _lookup, child: const Text('Tra')),
+                const SizedBox(width: 8),
+              ]),
+            ),
+          // Tuỳ chọn: một hàng
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Row(children: [
+              SegmentedButton<CardSize>(
+                style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: CardSize.square, label: Text('Vuông')),
+                  ButtonSegment(value: CardSize.story, label: Text('Story')),
+                ],
+                selected: {_size},
+                onSelectionChanged: (v) => setState(() => _size = v.first),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SegmentedButton<CardStyle>(
+                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: CardStyle.dark, label: Text('Tối')),
+                    ButtonSegment(value: CardStyle.map, label: Text('Bản đồ')),
+                  ],
+                  selected: {_style},
+                  onSelectionChanged: (v) => setState(() => _style = v.first),
                 ),
               ),
+              if (_r.places.isNotEmpty || (_r.pois ?? const []).isNotEmpty)
+                IconButton(
+                  tooltip: _showPlaces ? 'Ẩn địa danh trên ảnh' : 'Hiện địa danh trên ảnh',
+                  onPressed: () => setState(() => _showPlaces = !_showPlaces),
+                  icon: Icon(_showPlaces ? Icons.label : Icons.label_off_outlined,
+                      color: _showPlaces ? kAccent : Colors.white38),
+                ),
+            ]),
+          ),
+          // Chú thích: một dòng, bấm để sửa
+          InkWell(
+            onTap: _editCaption,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+              child: Row(children: [
+                const Icon(Icons.short_text, size: 18, color: Colors.white60),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(_caption.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, color: Colors.white70)),
+                ),
+                const Icon(Icons.edit, size: 18, color: Colors.white60),
+              ]),
             ),
-            if (_waitMsg != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                decoration: BoxDecoration(
-                    color: Colors.black87, borderRadius: BorderRadius.circular(12)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const SizedBox(
-                      width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                  const SizedBox(width: 10),
-                  Text(_waitMsg!),
-                ]),
+          ),
+          // Nút gửi: luôn ở đáy
+          if (t != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    backgroundColor: t.color,
+                    foregroundColor: Colors.white),
+                onPressed: _busy ? null : () => _sendTo(t),
+                icon: _busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Icon(t.icon),
+                label: Text('Gửi lên ${t.name}',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               ),
-          ]),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Wrap(spacing: 8, runSpacing: 8, children: [
-            SegmentedButton<CardSize>(
-              segments: const [
-                ButtonSegment(value: CardSize.square, label: Text('Vuông'), icon: Icon(Icons.crop_square)),
-                ButtonSegment(value: CardSize.story, label: Text('Story'), icon: Icon(Icons.crop_portrait)),
-              ],
-              selected: {_size},
-              onSelectionChanged: (v) => setState(() => _size = v.first),
             ),
-            SegmentedButton<CardStyle>(
-              segments: const [
-                ButtonSegment(value: CardStyle.dark, label: Text('Nền tối')),
-                ButtonSegment(value: CardStyle.map, label: Text('Bản đồ')),
-              ],
-              selected: {_style},
-              onSelectionChanged: (v) => setState(() => _style = v.first),
-            ),
-          ]),
-        ),
-        if (_geoProgress != null && _r.places.isNotEmpty && streetsOf(_r.places).isNotEmpty)
-          ListTile(
-            dense: true,
-            leading: const SizedBox(
-                width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-            title: Text(_geoProgress!),
-            trailing: TextButton(onPressed: _skipped ? null : _skip, child: const Text('Bỏ qua')),
-          ),
-        if (_r.places.isNotEmpty) ...[
-          SwitchListTile(
-            title: const Text('Hiện địa danh, địa điểm trên ảnh'),
-            value: _showPlaces,
-            onChanged: (v) => setState(() => _showPlaces = v),
-          ),
-          if (streetsOf(_r.places).isEmpty)
-            ListTile(
-              dense: true,
-              title: Text(_geoProgress ?? 'Chuyến này chưa có tên đường'),
-              trailing: _geoProgress == null
-                  ? TextButton(onPressed: _lookup, child: const Text('Tra lại'))
-                  : TextButton(onPressed: _skipped ? null : _skip, child: const Text('Bỏ qua')),
-            ),
-        ] else
-          ListTile(
-            leading: const Icon(Icons.travel_explore),
-            title: Text(_geoProgress ?? 'Chuyến này chưa có địa danh'),
-            trailing: _geoProgress == null
-                ? TextButton(onPressed: _lookup, child: const Text('Tra địa danh'))
-                : TextButton(onPressed: _skipped ? null : _skip, child: const Text('Bỏ qua')),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: TextField(
-            controller: _caption,
-            maxLines: 3,
-            minLines: 1,
-            decoration: const InputDecoration(
-              labelText: 'Chú thích',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        if (t != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(56),
-                  backgroundColor: t.color,
-                  foregroundColor: Colors.white),
-              onPressed: _busy ? null : () => _sendTo(t),
-              icon: Icon(t.icon),
-              label: Text('Gửi lên ${t.name}',
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            ),
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
+            child: Wrap(alignment: WrapAlignment.center, children: [
+              for (final a in others)
+                _AppButton(a.name, a.icon, a.color, _busy ? null : () => _sendTo(a)),
+              _AppButton('Khác…', Icons.more_horiz, const Color(0xFF3A3F47), _busy ? null : _other),
+            ]),
           ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 20, 16, 8),
-          child: Text('Gửi tới', style: TextStyle(color: kAccent, fontWeight: FontWeight.w800)),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Wrap(children: [
-            for (final a in apps)
-              _AppButton(a.name, a.icon, a.color, _busy ? null : () => _sendTo(a)),
-            _AppButton('Lưu ảnh', Icons.download, const Color(0xFF3A3F47), _busy ? null : _save),
-            _AppButton('Khác…', Icons.more_horiz, const Color(0xFF3A3F47), _busy ? null : _other),
-            _AppButton('GPX', Icons.route, const Color(0xFF3A3F47),
-                _busy ? null : () => _run(() => Sharing.shareGpx(_r))),
-          ]),
-        ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Text(
-            'Chú thích được tự chép vào bộ nhớ tạm: Facebook và Instagram không cho app khác '
-            'điền sẵn chữ, bạn nhấn giữ ô viết bài > Dán. Instagram, Facebook: chọn đăng bài '
-            'hoặc Story ngay trong app đó. GPX dùng để nhập vào Strava, Garmin.',
-            style: TextStyle(color: Colors.white60, fontSize: 13),
-          ),
-        ),
-      ]),
+        ]),
+      ),
     );
   }
+
+  Future<void> _editCaption() async {
+    final c = TextEditingController(text: _caption.text);
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Chú thích'),
+        content: TextField(controller: c, autofocus: true, maxLines: 5, minLines: 2),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Huỷ')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Xong')),
+        ],
+      ),
+    );
+    c.dispose();
+    if (v != null && mounted) setState(() => _caption.text = v);
+  }
+
+  void _help() => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Mẹo chia sẻ'),
+          content: const Text(
+            'Chú thích được tự chép vào bộ nhớ tạm: Facebook và Instagram không cho app khác '
+            'điền sẵn chữ, bạn nhấn giữ ô viết bài > Dán.\n\n'
+            'Nút ⬇ trên cùng: lưu ảnh vào máy. Nút đường đi: xuất GPX để nhập vào Strava, Garmin.\n\n'
+            'Địa danh trên ảnh chữ nhỏ – phóng ảnh lên để đọc.',
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đã hiểu'))],
+        ),
+      );
 }
 
 class _AppButton extends StatelessWidget {
@@ -355,17 +411,21 @@ class _AppButton extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: SizedBox(
-          width: 80,
+          width: 66,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(children: [
               CircleAvatar(
-                radius: 26,
+                radius: 20,
                 backgroundColor: color,
-                child: Icon(icon, color: Colors.white),
+                child: Icon(icon, color: Colors.white, size: 20),
               ),
-              const SizedBox(height: 6),
-              Text(label, style: const TextStyle(fontSize: 13), textAlign: TextAlign.center),
+              const SizedBox(height: 3),
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11),
+                  textAlign: TextAlign.center),
             ]),
           ),
         ),
@@ -602,6 +662,7 @@ class _MapCard extends StatelessWidget {
             ]),
             MapLabelLayer(labels,
                 size: LabelSize.tiny,
+                avoid: pts,
                 keepOut: EdgeInsets.fromLTRB(0, showRoute ? 50 : 32, 0, story ? 70 : 64)),
           ],
         ),

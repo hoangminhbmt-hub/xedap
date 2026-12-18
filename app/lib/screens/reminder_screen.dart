@@ -53,7 +53,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
         listenable: m,
         builder: (context, _) => Scaffold(
           appBar: AppBar(title: const Text('Cách tự nhắc bảo dưỡng')),
-          body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+          body: ListView(padding: const EdgeInsets.only(bottom: 16), children: [
             const ListTile(
               leading: Icon(Icons.notifications_active, color: kStart),
               title: Text('Thông báo trên điện thoại + giọng nói'),
@@ -140,25 +140,31 @@ class _ReminderScreenState extends State<ReminderScreen> {
                   onChanged: (v) => m.setChannels(number: v.trim()),
                 ),
               ),
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                onPressed: _busy ? null : _test,
-                icon: _busy
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.send),
-                label: const Text('Gửi thử ngay'),
-              ),
-            ),
-            if (m.lastSend.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: Text('Lần gửi gần nhất: ${m.lastSend}',
-                    style: const TextStyle(color: Colors.white60, fontSize: 13)),
-              ),
           ]),
+          // Nút chính luôn ở đáy, không phải kéo xuống
+          bottomNavigationBar: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (m.lastSend.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text('Lần gửi gần nhất: ${m.lastSend}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                  ),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                  onPressed: _busy ? null : _test,
+                  icon: _busy
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.send),
+                  label: const Text('Gửi thử ngay'),
+                ),
+              ]),
+            ),
+          ),
         ),
       );
 }
