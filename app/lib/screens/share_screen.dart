@@ -31,6 +31,7 @@ class _ShareScreenState extends State<ShareScreen> {
   // Lời nhắn gửi kèm ảnh: mặc định trống (chỉ gửi ảnh); người dùng tự viết, chèn biểu tượng
   // hoặc bấm ✨ để điền câu số liệu gợi ý.
   final _caption = TextEditingController();
+  final _captionKey = GlobalKey();
   static const _emojis = ['🚴', '💪', '🔥', '😄', '🎉', '☀️', '🌧️', '☕', '❤️', '👍'];
 
   void _insert(String s) {
@@ -322,8 +323,11 @@ class _ShareScreenState extends State<ShareScreen> {
             ),
           // Tuỳ chọn: một hàng, hai nút bằng nhau. Chữ chỉ to theo hệ thống ở mức vừa phải
           // để máy đặt cỡ chữ lớn không làm vỡ hàng. Đang gõ lời nhắn (bàn phím mở) thì ẩn bớt.
-          if (!typing)
-          MediaQuery.withClampedTextScaling(
+          // Chỉ ẩn (Offstage), không gỡ khỏi cây: gỡ đi thì khung lời nhắn bên dưới bị dựng lại,
+          // mất con trỏ, bàn phím đóng ngay (lỗi 1.8.7).
+          Offstage(
+            offstage: typing,
+            child: MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.15,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
@@ -367,8 +371,11 @@ class _ShareScreenState extends State<ShareScreen> {
               ]),
             ),
           ),
-          // Lời nhắn gửi kèm: để trống thì chỉ gửi ảnh
+          ),
+          // Lời nhắn gửi kèm: để trống thì chỉ gửi ảnh. Khoá riêng để giữ con trỏ (và bàn phím)
+          // kể cả khi các hàng phía trên thay đổi (vd. tra địa danh xong).
           Padding(
+            key: _captionKey,
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: TextField(
               controller: _caption,
@@ -436,14 +443,16 @@ class _ShareScreenState extends State<ShareScreen> {
                     style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               ),
             ),
-          if (!typing)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
-            child: Wrap(alignment: WrapAlignment.center, children: [
-              for (final a in others)
-                _AppButton(a.name, a.icon, a.color, _busy ? null : () => _sendTo(a)),
-              _AppButton('Khác…', Icons.more_horiz, const Color(0xFF3A3F47), _busy ? null : _other),
-            ]),
+          Offstage(
+            offstage: typing,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
+              child: Wrap(alignment: WrapAlignment.center, children: [
+                for (final a in others)
+                  _AppButton(a.name, a.icon, a.color, _busy ? null : () => _sendTo(a)),
+                _AppButton('Khác…', Icons.more_horiz, const Color(0xFF3A3F47), _busy ? null : _other),
+              ]),
+            ),
           ),
         ]),
       ),
