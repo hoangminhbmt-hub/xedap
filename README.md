@@ -124,6 +124,8 @@ App **Hành Trình** (thư mục `app/`, viết bằng Flutter) gồm:
 - **Địa danh:** khi chạy hiện tên đường · phường/xã · tỉnh/thành, đọc "Bạn đang vào phường…" khi sang địa bàn mới (Tắt / Tỉnh-thành / Phường-xã, riêng xe đạp và xe máy). Chuyến đi lưu các mốc địa danh và tên đường; Tổng kết hiện lộ trình "A → B → C" và các đường đã đi; ảnh chia sẻ gắn nhãn tên lên bản đồ (không đè nhau). Chuyến cũ: bấm **Tra địa danh**.
 - **Đi xe ↔ canh xe:** bấm Bắt đầu tự tắt canh; kết thúc thì hỏi *Bật canh ngay / Tự bật khi tôi đi xa / Không*; lưu chỗ đỗ xe; **Tìm xe** (bản đồ, khoảng cách, chỉ đường); lịch sử báo động; canh xe đọc cảnh báo bằng giọng nói ngay cả khi khoá máy.
 - **Phát hiện té ngã:** va mạnh rồi dừng hẳn → đếm ngược 30 giây kèm còi; không bấm **TÔI ỔN** thì tự nhắn SMS vị trí cho tối đa 3 người thân (tuỳ chọn tự gọi người đầu tiên). Cài đặt → Phát hiện té ngã: độ nhạy, số người thân, **Thử cảnh báo**.
+- **Bản đồ:** màn Chạy gắn tên đường/phường lên cung đường đã đi (nút 🏷 bật/tắt); Tìm xe hiện tên chỗ đỗ; Lịch sử → **Bản đồ**: mọi cung đường chồng lên nhau, lọc xe đạp/xe máy, 30 ngày/năm nay, đếm số phường/xã, tỉnh/thành, con đường đã đi.
+- **Bảo dưỡng** (Cài đặt → Bảo dưỡng): mỗi hạng mục (thay nhớt máy, tra dầu sên…) đếm km đã đi kể từ lần **RESET**, riêng xe đạp và xe máy; đến hạn thì đỏ và giọng nói nhắc khi bắt đầu chuyến. Thay xong bấm RESET để đếm lại từ 0.
 - **Tắt hẳn (tiết kiệm pin):** dải màu trên thanh tab – 🟢 *Đang chạy nền: …* / ⚪ *Không chạy nền – không tốn pin*. Bấm dải màu, nút **⏻ Tắt hẳn** trên thông báo, hoặc nhấn giữ biểu tượng app → **Tắt hẳn**: lưu chuyến đang ghi, ngắt canh xe, đọc "Đã tắt hẳn Hành Trình", đóng app. Mở lại thì canh xe không tự bật.
 
 Chạy trên Android 8 trở lên. **Gỡ app XeDap Guard cũ** trước khi dùng (mạch chỉ kết nối một thiết bị mỗi lúc).
@@ -149,7 +151,7 @@ Build trên máy: `cd app` → `flutter build apk --release --split-per-abi --ta
 
 **Bản đồ và địa danh:** bản đồ nền dùng **CARTO Voyager** (dữ liệu © OpenStreetMap) vì DNS của VNPT chặn tên miền `openstreetmap.org`. Tra địa danh dùng dịch vụ có sẵn của Android, dự phòng OpenStreetMap Nominatim (không dùng được trên mạng VNPT). Tên phường/xã, tỉnh/thành sau sáp nhập 2025 có thể chưa cập nhật hết.
 
-**Phiên bản:** mỗi bản đánh mốc `vX.Y.Z` trên GitHub (tab *Tags*). 1.3.0 – Tắt hẳn; 1.2.x – địa danh, tên đường, ảnh chia sẻ chi tiết, leo dốc chính xác hơn; 1.1.0 – liên kết đi xe/canh xe, Tìm xe, té ngã; 1.0.0 – gộp ghi hành trình + canh xe.
+**Phiên bản:** mỗi bản đánh mốc `vX.Y.Z` trên GitHub (tab *Tags*). 1.4.0 – nhãn trên bản đồ, bản đồ mọi cung đường, bảo dưỡng; 1.3.0 – Tắt hẳn; 1.2.x – địa danh, tên đường, ảnh chia sẻ chi tiết, leo dốc chính xác hơn; 1.1.0 – liên kết đi xe/canh xe, Tìm xe, té ngã; 1.0.0 – gộp ghi hành trình + canh xe.
 
 ## Thời gian dùng pin (4 pin AA 2.000 mAh, ước tính)
 

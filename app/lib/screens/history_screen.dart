@@ -5,6 +5,7 @@ import '../models.dart';
 import '../places.dart';
 import '../storage.dart';
 import '../widgets.dart';
+import 'all_routes_screen.dart';
 import 'share_screen.dart';
 import 'summary_screen.dart';
 
@@ -39,7 +40,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final rides = _rides;
     return Scaffold(
-      appBar: AppBar(title: const Text('Lịch sử')),
+      appBar: AppBar(title: const Text('Lịch sử'), actions: [
+        if (rides != null && rides.isNotEmpty)
+          TextButton.icon(
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => AllRoutesScreen(rides))),
+            icon: const Icon(Icons.map_outlined),
+            label: const Text('Bản đồ'),
+          ),
+      ]),
       body: rides == null
           ? const Center(child: CircularProgressIndicator())
           : rides.isEmpty

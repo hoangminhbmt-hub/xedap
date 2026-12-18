@@ -4,6 +4,17 @@ String two(int n) => n.toString().padLeft(2, '0');
 
 String fmtNum(double v, [int dec = 1]) => v.toStringAsFixed(dec).replaceAll('.', ',');
 
+/// 1500 -> "1.500"
+String fmtThousands(num v) {
+  final s = v.round().abs().toString();
+  final b = StringBuffer(v < 0 ? '-' : '');
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write('.');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
 String fmtKm(double meters) => fmtNum(meters / 1000, 2);
 
 String fmtDur(int s) {

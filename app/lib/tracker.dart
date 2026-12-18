@@ -10,6 +10,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'elevation.dart';
 import 'format.dart';
 import 'guard.dart';
+import 'maintenance.dart';
 import 'models.dart';
 import 'places.dart';
 import 'settings.dart';
@@ -169,7 +170,8 @@ class Tracker extends ChangeNotifier {
           .listen(_onAcc, onError: (_) {});
     }
 
-    Voice.say('${intro}Bắt đầu hành trình ${s.mode.label.toLowerCase()}. Chúc bạn thượng lộ bình an.');
+    final maint = Maintenance.i.reminder(s.mode);
+    Voice.say('${intro}Bắt đầu hành trình ${s.mode.label.toLowerCase()}. ${maint}Chúc bạn thượng lộ bình an.');
     notifyListeners();
     return null;
   }
@@ -268,6 +270,7 @@ class Tracker extends ChangeNotifier {
       points: List.of(points),
       places: List.of(places),
     );
+    if (distance > 0) Maintenance.i.addKm(ride.mode, distance / 1000);
     if (speak) {
       Voice.say('Kết thúc hành trình. Tổng quãng đường ${sayKm(distance)}. '
           'Thời gian ${sayDur(movingSec)}. Tốc độ trung bình ${sayKmh(ride.avgKmh)}. '

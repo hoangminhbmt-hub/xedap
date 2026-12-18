@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../format.dart';
 import '../guard.dart';
+import '../places.dart';
 import '../tracker.dart';
 import '../widgets.dart';
 
@@ -23,6 +24,18 @@ class _FindBikeScreenState extends State<FindBikeScreen> {
   final _map = MapController();
   LatLng? _me = Tracker.i.current;
   StreamSubscription<Position>? _sub;
+  Place? _parkPlace; // địa danh chỗ đỗ
+  String _parkKey = '';
+
+  void _lookupPark(double lat, double lng) {
+    final key = '$lat,$lng';
+    if (key == _parkKey) return;
+    _parkKey = key;
+    _parkPlace = null;
+    Geo.lookup(lat, lng).then((p) {
+      if (mounted && _parkKey == key) setState(() => _parkPlace = p);
+    });
+  }
 
   @override
   void initState() {
@@ -57,6 +70,8 @@ class _FindBikeScreenState extends State<FindBikeScreen> {
       builder: (context, _) {
         final lat = g.parkLat, lng = g.parkLng, at = g.parkTime;
         final bike = lat == null || lng == null ? null : LatLng(lat, lng);
+        if (lat != null && lng != null) _lookupPark(lat, lng);
+        final pp = _parkPlace;
         final me = _me;
         final dist = bike != null && me != null
             ? Geolocator.distanceBetween(me.latitude, me.longitude, bike.latitude, bike.longitude)
@@ -136,6 +151,9 @@ class _FindBikeScreenState extends State<FindBikeScreen> {
                           ? 'Cách xe ${dist.round()} m'
                           : 'Cách xe ${fmtNum(dist / 1000)} km',
                       style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
+                if (pp != null)
+                  Text('Xe đỗ ở: ${[shortStreet(pp.street), pp.ward].where((x) => x.isNotEmpty).join(', ')}',
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                 if (at != null)
                   Text('Đỗ lúc ${two(at.hour)}:${two(at.minute)}, ${two(at.day)}/${two(at.month)}',
                       style: const TextStyle(color: Colors.white60)),

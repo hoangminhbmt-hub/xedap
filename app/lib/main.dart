@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'guard.dart';
+import 'maintenance.dart';
 import 'power.dart';
 import 'screens/crash_screen.dart';
 import 'screens/guard_screen.dart';
@@ -15,6 +16,7 @@ import 'widgets.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppSettings.i.load();
+  await Maintenance.i.load();
   Voice.init();
   runApp(const HanhTrinhApp());
 }
