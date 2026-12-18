@@ -103,59 +103,71 @@ String fromTo(List<PlaceMark> marks) {
   return a == b ? 'ở $a' : 'từ $a đến $b';
 }
 
-/// Tra địa danh từ toạ độ: dịch vụ của Android trước, không có thì OpenStreetMap Nominatim.
+/// Tra địa danh từ toạ độ: dịch vụ của Android trước (tối đa 5 giây), không có thì Photon
+/// (dữ liệu OpenStreetMap, không bị nhà mạng chặn như nominatim.openstreetmap.org).
 class Geo {
   static final _geocoder = Geocoding(locale: const Locale('vi', 'VN'));
-  static DateTime _lastOsm = DateTime(2000);
+  static int _photonFails = 0;
+  static DateTime _photonOffUntil = DateTime(2000);
 
-  static Future<Place?> lookup(double lat, double lng) async {
+  /// [needStreet]: Android trả về không có tên đường thì hỏi thêm Photon lấy tên đường.
+  static Future<Place?> lookup(double lat, double lng, {bool needStreet = false}) async {
+    Place? g;
     try {
-      final l = await _geocoder.placemarkFromCoordinates(lat, lng);
+      final l = await _geocoder
+          .placemarkFromCoordinates(lat, lng)
+          .timeout(const Duration(seconds: 5));
       if (l.isNotEmpty) {
         final p = l.first;
         final ward = _first([p.subLocality, p.locality, p.subAdministrativeArea]);
         final province = _first([p.administrativeArea]);
         if (ward.isNotEmpty || province.isNotEmpty) {
-          return Place(_first([p.thoroughfare]), ward, province);
+          g = Place(_first([p.thoroughfare]), ward, province);
         }
       }
     } catch (_) {}
-    return _nominatim(lat, lng);
+    if (g != null && (g.street.isNotEmpty || !needStreet)) return g;
+    final o = await photon(lat, lng);
+    if (g == null) return o;
+    return o == null || o.street.isEmpty ? g : Place(o.street, g.ward, g.province);
   }
 
   static String _first(List<String?> l) =>
       l.firstWhere((s) => s != null && s.trim().isNotEmpty, orElse: () => '')!.trim();
 
-  /// OpenStreetMap Nominatim: tối đa 1 yêu cầu/giây theo quy định sử dụng.
-  static Future<Place?> _nominatim(double lat, double lng) async {
-    final wait = const Duration(milliseconds: 1100) - DateTime.now().difference(_lastOsm);
-    if (wait > Duration.zero) await Future.delayed(wait);
-    _lastOsm = DateTime.now();
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  /// Photon (komoot): tra ngược toạ độ -> đường, khu vực, tỉnh. Lỗi 3 lần liền thì nghỉ 5 phút.
+  static Future<Place?> photon(double lat, double lng) async {
+    if (DateTime.now().isBefore(_photonOffUntil)) return null;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
-      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
-        'format': 'jsonv2',
-        'lat': '$lat',
-        'lon': '$lng',
-        'zoom': '18',
-        'accept-language': 'vi',
-      });
+      final uri = Uri.https('photon.komoot.io', '/reverse', {'lat': '$lat', 'lon': '$lng'});
       final req = await client.getUrl(uri);
-      req.headers.set(HttpHeaders.userAgentHeader, 'HanhTrinh/1.2 (Android app)');
-      final res = await req.close().timeout(const Duration(seconds: 10));
-      if (res.statusCode != 200) return null;
+      req.headers.set(HttpHeaders.userAgentHeader, 'HanhTrinh/1.8 (Android app)');
+      final res = await req.close().timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) throw const HttpException('photon');
       final j = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
-      final a = (j['address'] as Map?)?.cast<String, dynamic>() ?? {};
-      String pick(List<String> keys) => _first([for (final k in keys) a[k] as String?]);
-      final ward = pick(['suburb', 'quarter', 'village', 'town', 'city_district', 'municipality']);
-      final province = pick(['state', 'city', 'province']);
-      if (ward.isEmpty && province.isEmpty) return null;
-      return Place(pick(['road']), ward, province);
+      _photonFails = 0;
+      final f = (j['features'] as List?) ?? const [];
+      if (f.isEmpty) return null;
+      return parsePhoton(((f.first as Map)['properties'] as Map).cast<String, dynamic>());
     } catch (_) {
+      if (++_photonFails >= 3) {
+        _photonFails = 0;
+        _photonOffUntil = DateTime.now().add(const Duration(minutes: 5));
+      }
       return null;
     } finally {
       client.close(force: true);
     }
+  }
+
+  static Place? parsePhoton(Map<String, dynamic> a) {
+    String s(String k) => (a[k] as String? ?? '').trim();
+    final street = s('type') == 'street' ? s('name') : s('street');
+    final ward = _first([s('district') == s('city') ? null : s('district'), s('city'), s('county')]);
+    final province = s('state');
+    if (street.isEmpty && ward.isEmpty && province.isEmpty) return null;
+    return Place(street, ward, province);
   }
 }
 
@@ -223,10 +235,15 @@ List<MapLabel> mapLabels(List<PlaceMark> marks, List<LatLng> route, {int max = 6
   return out;
 }
 
-/// Tra địa danh cho chuyến đã lưu (đi lúc mất mạng, chuyến cũ): lấy mẫu mỗi ~250 m, tối đa ~80 lần tra.
+/// Tra tên đường cho chuyến đã lưu (đi lúc mất mạng, lúc đi chưa ghi đủ): lấy mẫu dọc đường
+/// tối đa [maxLookups] điểm, bỏ qua chỗ đã biết tên đường trong [known], tra 4 điểm cùng lúc.
+/// Kết quả gộp với [known], xếp theo km.
 Future<List<PlaceMark>> lookupRoute(List<TrackPoint> pts,
-    {void Function(int done, int total)? progress, bool Function()? alive}) async {
-  if (pts.isEmpty) return [];
+    {List<PlaceMark> known = const [],
+    int maxLookups = 30,
+    void Function(int done, int total)? progress,
+    bool Function()? alive}) async {
+  if (pts.isEmpty) return [...known];
   const dist = Distance();
   final samples = <(int, double)>[(0, 0)];
   var d = 0.0, lastD = 0.0;
@@ -237,19 +254,49 @@ Future<List<PlaceMark>> lookupRoute(List<TrackPoint> pts,
       lastD = d;
     }
   }
-  final step = samples.length > 80 ? samples.length / 80 : 1.0;
-  final picked = [for (var k = 0.0; k < samples.length; k += step) samples[k.floor()]];
-  if (picked.last != samples.last) picked.add(samples.last);
-  final marks = <PlaceMark>[];
-  for (var n = 0; n < picked.length; n++) {
-    if (alive != null && !alive()) return marks;
-    progress?.call(n + 1, picked.length);
-    final (i, dd) = picked[n];
-    final p = pts[i];
-    final r = await Geo.lookup(p.lat, p.lng);
-    if (r == null) continue;
-    if (marks.isNotEmpty && marks.last.sameAs(r)) continue;
-    marks.add(PlaceMark(r.ward, r.province, dd / 1000, p.lat, p.lng, p.time, r.street));
+  // Bỏ mẫu nằm gần chỗ đã biết tên đường (trong vòng 200 m)
+  final withStreet = known.where((m) => m.street.isNotEmpty).toList();
+  final todo = [
+    for (final s in samples)
+      if (!withStreet.any((m) => dist(LatLng(m.lat, m.lng), LatLng(pts[s.$1].lat, pts[s.$1].lng)) < 200)) s
+  ];
+  if (todo.isEmpty) return [...known];
+  final step = todo.length > maxLookups ? todo.length / maxLookups : 1.0;
+  final picked = [for (var k = 0.0; k < todo.length; k += step) todo[k.floor()]];
+  if (picked.last != todo.last && picked.length < maxLookups + 1) picked.add(todo.last);
+
+  final found = <PlaceMark>[];
+  var done = 0;
+  progress?.call(0, picked.length);
+  for (var n = 0; n < picked.length; n += 4) {
+    if (alive != null && !alive()) break;
+    final batch = picked.sublist(n, n + 4 > picked.length ? picked.length : n + 4);
+    final res = await Future.wait([
+      for (final (i, _) in batch) Geo.lookup(pts[i].lat, pts[i].lng, needStreet: true),
+    ]);
+    for (var k = 0; k < batch.length; k++) {
+      final r = res[k];
+      if (r == null) continue;
+      final (i, dd) = batch[k];
+      final p = pts[i];
+      found.add(PlaceMark(r.ward, r.province, dd / 1000, p.lat, p.lng, p.time, r.street));
+    }
+    done += batch.length;
+    progress?.call(done, picked.length);
   }
-  return marks;
+  return mergeMarks(known, found);
+}
+
+/// Gộp hai danh sách mốc, xếp theo km, bỏ mốc trùng liền kề.
+List<PlaceMark> mergeMarks(List<PlaceMark> a, List<PlaceMark> b) {
+  final all = [...a, ...b]..sort((x, y) => x.km.compareTo(y.km));
+  final out = <PlaceMark>[];
+  for (final m in all) {
+    if (out.isNotEmpty) {
+      final l = out.last;
+      if (l.ward == m.ward && l.province == m.province && (m.street.isEmpty || l.street == m.street)) continue;
+    }
+    out.add(m);
+  }
+  return out;
 }

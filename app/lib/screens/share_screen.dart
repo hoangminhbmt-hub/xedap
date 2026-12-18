@@ -42,10 +42,19 @@ class _ShareScreenState extends State<ShareScreen> {
   List<MapLabel> get _labels =>
       _showPlaces ? [...mapLabels(_r.places, _r.latLngs, max: 8), ...poiLabels(_r.pois)] : const [];
 
+  bool _skipped = false; // đã bấm Bỏ qua
+
+  void _skip() {
+    _skipped = true;
+    Enrich.cancel(_r.id);
+    setState(() => _geoProgress = 'Đang dừng…');
+  }
+
   Future<void> _lookup() async {
     final before = Sharing.caption(_r);
+    _skipped = false;
     final marks = await lookupRoute(_r.points,
-        alive: () => mounted,
+        alive: () => mounted && !_skipped,
         progress: (n, t) => setState(() => _geoProgress = 'Đang tra địa danh $n/$t…'));
     if (!mounted) return;
     if (marks.isEmpty) {
@@ -249,9 +258,16 @@ class _ShareScreenState extends State<ShareScreen> {
             ),
           ]),
         ),
+        if (_geoProgress != null && _r.places.isNotEmpty && streetsOf(_r.places).isNotEmpty)
+          ListTile(
+            dense: true,
+            leading: const SizedBox(
+                width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            title: Text(_geoProgress!),
+            trailing: TextButton(onPressed: _skipped ? null : _skip, child: const Text('Bỏ qua')),
+          ),
         if (_r.places.isNotEmpty) ...[
           SwitchListTile(
-            subtitle: _geoProgress == null ? null : Text(_geoProgress!),
             title: const Text('Hiện địa danh, địa điểm trên ảnh'),
             value: _showPlaces,
             onChanged: (v) => setState(() => _showPlaces = v),
@@ -262,8 +278,7 @@ class _ShareScreenState extends State<ShareScreen> {
               title: Text(_geoProgress ?? 'Chuyến này chưa có tên đường'),
               trailing: _geoProgress == null
                   ? TextButton(onPressed: _lookup, child: const Text('Tra lại'))
-                  : const SizedBox(
-                      width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                  : TextButton(onPressed: _skipped ? null : _skip, child: const Text('Bỏ qua')),
             ),
         ] else
           ListTile(
@@ -271,8 +286,7 @@ class _ShareScreenState extends State<ShareScreen> {
             title: Text(_geoProgress ?? 'Chuyến này chưa có địa danh'),
             trailing: _geoProgress == null
                 ? TextButton(onPressed: _lookup, child: const Text('Tra địa danh'))
-                : const SizedBox(
-                    width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                : TextButton(onPressed: _skipped ? null : _skip, child: const Text('Bỏ qua')),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -70,6 +71,7 @@ class Poi {
 }
 
 const _servers = [
+  'overpass.openstreetmap.fr',
   'overpass.kumi.systems',
   'overpass.private.coffee',
   'overpass-api.de',
@@ -93,24 +95,40 @@ Future<List<Poi>?> fetchPois(List<LatLng> route, {int radius = 70}) async {
       'nwr($a)[name][natural=water];'
       ');out center tags 300;';
 
-  for (final host in _servers) {
+  // Hỏi cùng lúc cả 3 máy chủ, lấy kết quả của máy trả lời được trước
+  Future<List<Poi>?> ask(String host) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final req = await client.postUrl(Uri.https(host, '/api/interpreter'));
-      req.headers.set(HttpHeaders.userAgentHeader, 'HanhTrinh/1.5 (Android app)');
+      req.headers.set(HttpHeaders.userAgentHeader, 'HanhTrinh/1.8 (Android app)');
       req.headers.contentType = ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
       req.write('data=${Uri.encodeQueryComponent(q)}');
-      final res = await req.close().timeout(const Duration(seconds: 35));
-      if (res.statusCode != 200) continue;
-      final j = jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
+      final res = await req.close().timeout(const Duration(seconds: 25));
+      if (res.statusCode != 200) return null;
+      final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
+      final j = jsonDecode(body) as Map<String, dynamic>;
       return _parse((j['elements'] as List?) ?? [], route);
     } catch (_) {
-      // thử máy chủ khác
+      return null;
     } finally {
       client.close(force: true);
     }
   }
-  return null;
+
+  final done = Completer<List<Poi>?>();
+  var left = _servers.length;
+  for (final host in _servers) {
+    ask(host).then((r) {
+      left--;
+      if (done.isCompleted) return;
+      if (r != null) {
+        done.complete(r);
+      } else if (left == 0) {
+        done.complete(null);
+      }
+    });
+  }
+  return done.future;
 }
 
 List<Poi> _parse(List elements, List<LatLng> route) {
@@ -179,34 +197,70 @@ List<MapLabel> poiLabels(List<Poi>? pois) => [
 /// Bổ sung cho chuyến đã lưu: tên đường (nếu thiếu) và địa điểm (nếu chưa tìm).
 class Enrich {
   static final _running = <String, Future<Ride>>{};
+  static final _cancelled = <String>{};
+  static final _skip = <String, Completer<List<Poi>?>>{};
 
   static bool needed(Ride r) =>
       r.points.length > 10 && (r.pois == null || streetsOf(r.places).length < 2 && !r.streetsTried);
 
   /// Chạy một lần cho mỗi chuyến (gọi lại khi đang chạy thì dùng chung kết quả)
   static Future<Ride> run(Ride r, {void Function(String msg)? progress}) =>
-      _running[r.id] ??= _run(r, progress).whenComplete(() => _running.remove(r.id));
+      _running[r.id] ??= _run(r, progress).whenComplete(() {
+        _running.remove(r.id);
+        _cancelled.remove(r.id);
+        _skip.remove(r.id);
+      });
+
+  /// Nút "Bỏ qua": dừng tra tên đường (giữ phần đã tra được), không chờ địa điểm nữa
+  static void cancel(String id) {
+    _cancelled.add(id);
+    final c = _skip[id];
+    if (c != null && !c.isCompleted) c.complete(null);
+  }
+
+  static bool running(String id) => _running.containsKey(id);
 
   static Future<Ride> _run(Ride r, void Function(String)? progress) async {
+    final needStreets = streetsOf(r.places).length < 2 && !r.streetsTried;
+    final needPois = r.pois == null;
+    var streetMsg = '', poiMsg = '';
+    void say() => progress?.call([streetMsg, poiMsg].where((m) => m.isNotEmpty).join(' · '));
+
+    // Tên đường và địa điểm chạy cùng lúc
+    final streetsF = needStreets
+        ? lookupRoute(r.points,
+            known: r.places,
+            alive: () => !_cancelled.contains(r.id),
+            progress: (n, t) {
+              streetMsg = n < t ? 'Tên đường $n/$t' : '';
+              say();
+            })
+        : Future.value(r.places);
+    if (needPois) {
+      poiMsg = 'Đang tìm địa điểm';
+      say();
+    }
+    final poisF = needPois
+        ? fetchPois(r.latLngs).then((p) {
+            poiMsg = '';
+            say();
+            return p;
+          })
+        : Future.value(r.pois);
+
+    // Bỏ qua: không chờ địa điểm nữa (tải xong muộn vẫn bỏ)
+    final cancelWait = (_skip[r.id] = Completer<List<Poi>?>()).future;
+    final marks = await streetsF;
+    final pois = needPois ? await Future.any([poisF, cancelWait]) : r.pois;
+
     var out = r;
-    var changed = false;
-    if (streetsOf(r.places).length < 2 && !r.streetsTried) {
-      final marks = await lookupRoute(r.points,
-          progress: (n, t) => progress?.call('Đang tra tên đường $n/$t…'));
+    if (needStreets) {
       out = out.copyWith(
           places: streetsOf(marks).length > streetsOf(r.places).length ? marks : null,
           streetsTried: true);
-      changed = true;
     }
-    if (r.pois == null) {
-      progress?.call('Đang tìm địa điểm dọc đường…');
-      final p = await fetchPois(out.latLngs);
-      if (p != null) {
-        out = out.copyWith(pois: p);
-        changed = true;
-      }
-    }
-    if (changed) await RideStore.save(out);
+    if (pois != null) out = out.copyWith(pois: pois);
+    if (needStreets || pois != null) await RideStore.save(out);
     return out;
   }
 }

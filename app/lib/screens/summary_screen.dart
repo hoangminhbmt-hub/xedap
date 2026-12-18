@@ -22,11 +22,19 @@ class _SummaryScreenState extends State<SummaryScreen> {
   List<SocialApp> _apps = [];
   late Ride _r = widget.ride;
   String? _geoProgress; // đang tra địa danh cho chuyến cũ
+  bool _skipped = false; // đã bấm Bỏ qua
+
+  void _skip() {
+    _skipped = true;
+    Enrich.cancel(_r.id);
+    setState(() => _geoProgress = 'Đang dừng…');
+  }
 
   /// Tra địa danh cho chuyến chưa có (đi lúc mất mạng, hoặc chuyến cũ).
   Future<void> _backfill() async {
+    _skipped = false;
     final marks = await lookupRoute(_r.points,
-        alive: () => mounted,
+        alive: () => mounted && !_skipped,
         progress: (n, t) => setState(() => _geoProgress = 'Đang tra địa danh $n/$t…'));
     if (!mounted) return;
     if (marks.isEmpty) {
@@ -212,7 +220,8 @@ class _SummaryScreenState extends State<SummaryScreen> {
                 const SizedBox(
                     width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
                 const SizedBox(width: 10),
-                Text(_geoProgress!, style: const TextStyle(color: Colors.white70)),
+                Expanded(child: Text(_geoProgress!, style: const TextStyle(color: Colors.white70))),
+                TextButton(onPressed: _skipped ? null : _skip, child: const Text('Bỏ qua')),
               ]),
             ),
           _route(r),
