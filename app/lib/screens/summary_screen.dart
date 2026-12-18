@@ -208,7 +208,8 @@ class _SummaryScreenState extends State<SummaryScreen> {
                   PolylineLayer(polylines: [
                     Polyline(points: pts, strokeWidth: 5, color: Colors.deepOrange),
                   ]),
-                  MapLabelLayer([...mapLabels(r.places, pts, max: 8), ...poiLabels(r.pois)]),
+                  MapLabelLayer([...mapLabels(r.places, pts, max: 8), ...poiLabels(r.pois)],
+                      size: LabelSize.compact),
                   osmAttribution(),
                 ],
               ),

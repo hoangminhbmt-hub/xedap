@@ -1,0 +1,65 @@
+@Tags(['network'])
+library;
+
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hanh_trinh/models.dart';
+import 'package:hanh_trinh/poi.dart';
+import 'package:hanh_trinh/screens/share_screen.dart';
+
+Future<void> _font(String family, List<String> files) async {
+  final l = FontLoader(family);
+  for (final f in files) {
+    l.addFont(Future.value(ByteData.sublistView(File('C:/dev/flutter/bin/cache/artifacts/material_fonts/$f').readAsBytesSync())));
+  }
+  await l.load();
+}
+
+void main() {
+  testWidgets('dựng ảnh chia sẻ mẫu ra file PNG (thủ công)', (t) async {
+    HttpOverrides.global = null;
+    final tmp = Directory.systemTemp.createTempSync('ht').path;
+    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final ch in ['plugins.flutter.io/path_provider', 'xedap/guard', 'dev.fluttercommunity.plus/share']) {
+      m.setMockMethodCallHandler(MethodChannel(ch), (c) async => c.method.contains('Directory') ? tmp : null);
+    }
+    await t.runAsync(() async {
+      await _font('Roboto', ['roboto-regular.ttf', 'roboto-bold.ttf', 'roboto-black.ttf']);
+      await _font('MaterialIcons', ['materialicons-regular.otf']);
+    });
+    final t0 = DateTime(2026, 12, 18, 4, 23);
+    final pts = [
+      for (var i = 0; i <= 120; i++)
+        TrackPoint(12.6667 + 0.012 * (i / 120) + 0.004 * ((i % 40) / 40), 108.0378 + 0.018 * (i / 120), 500, 4, t0.add(Duration(seconds: i * 20)))
+    ];
+    final ride = Ride(
+      id: 'demo', mode: VehicleMode.bike, start: t0, distanceM: 11390, maxKmh: 34, elevGain: 42,
+      kcal: 266, movingSec: 2650, elapsedSec: 2700, points: pts, streetsTried: true,
+      places: [
+        PlaceMark('Tân Lập', 'Đắk Lắk', 0, pts[0].lat, pts[0].lng, t0, 'Phan Bội Châu'),
+        PlaceMark('Tân An', 'Đắk Lắk', 5, pts[60].lat, pts[60].lng, t0, 'Nguyễn Tất Thành'),
+        PlaceMark('Buôn Ma Thuột', 'Đắk Lắk', 11, pts[120].lat, pts[120].lng, t0, 'Lê Duẩn'),
+      ],
+      pois: [Poi('Công viên Nguyễn Tất Thành', '🌳', 1, pts[40].lat, pts[40].lng, 40), Poi('Chợ Tân Thành', '🛒', 1, pts[90].lat, pts[90].lng, 90)],
+    );
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 3;
+    await t.pumpWidget(MaterialApp(theme: ThemeData.dark().copyWith(textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')), home: ShareScreen(ride)));
+    for (var k = 0; k < 12; k++) {
+      await t.runAsync(() => Future.delayed(const Duration(milliseconds: 700)));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    final rb = t.renderObject<RenderRepaintBoundary>(
+        find.descendant(of: find.byType(FittedBox), matching: find.byType(RepaintBoundary)).first);
+    await t.runAsync(() async {
+      final img = await rb.toImage(pixelRatio: 3);
+      final png = await img.toByteData(format: ui.ImageByteFormat.png);
+      File(Platform.environment['OUT'] ?? 'share_demo.png').writeAsBytesSync(png!.buffer.asUint8List());
+    });
+  }, timeout: const Timeout(Duration(minutes: 2)));
+}

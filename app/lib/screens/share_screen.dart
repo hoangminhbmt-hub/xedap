@@ -474,6 +474,80 @@ class _Mini extends StatelessWidget {
       );
 }
 
+/// Tiêu đề một dòng nhỏ (ảnh bản đồ): loại xe · ngày giờ; [showRoute] thêm dòng lộ trình.
+class _SlimHeader extends StatelessWidget {
+  final Ride r;
+  final bool showRoute;
+  const _SlimHeader(this.r, {this.showRoute = true});
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(children: [
+            Icon(r.mode == VehicleMode.bike ? Icons.directions_bike : Icons.two_wheeler,
+                color: kAccent, size: 14),
+            const SizedBox(width: 4),
+            Text('HÀNH TRÌNH',
+                style: const TextStyle(fontWeight: FontWeight.w900, color: kAccent, fontSize: 11)),
+            Expanded(
+              child: Text('  ${fmtDate(r.start)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 10)),
+            ),
+          ]),
+          if (showRoute && r.places.isNotEmpty)
+            Text('📍 ${routeText(r.places, max: 4)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white)),
+        ],
+      );
+}
+
+/// Số liệu một dòng nhỏ (ảnh bản đồ): km đậm, còn lại chữ nhỏ.
+class _SlimNumbers extends StatelessWidget {
+  final Ride r;
+  const _SlimNumbers(this.r);
+  @override
+  Widget build(BuildContext context) {
+    const v = TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white);
+    const u = TextStyle(fontSize: 9, color: Colors.white60);
+    Widget item(String icon, String value, [String unit = '']) => Text.rich(TextSpan(children: [
+          TextSpan(text: '$icon ', style: const TextStyle(fontSize: 10)),
+          TextSpan(text: value, style: v),
+          if (unit.isNotEmpty) TextSpan(text: ' $unit', style: u),
+        ]));
+    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      Text.rich(TextSpan(children: [
+        TextSpan(
+            text: fmtKm(r.distanceM),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, height: 1, color: Colors.white)),
+        const TextSpan(text: ' km', style: TextStyle(fontSize: 10, color: Colors.white70)),
+      ])),
+      const SizedBox(width: 10),
+      Expanded(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(children: [
+            item('⏱', fmtDur(r.movingSec)),
+            const SizedBox(width: 8),
+            item('TB', fmtNum(r.avgKmh)),
+            const SizedBox(width: 8),
+            item('max', fmtNum(r.maxKmh), 'km/h'),
+            const SizedBox(width: 8),
+            r.mode == VehicleMode.bike
+                ? item('🔥', '${r.kcal.round()}', 'kcal')
+                : item('⛰', '${r.elevGain.round()}', 'm'),
+          ]),
+        ),
+      ),
+    ]);
+  }
+}
+
 class _DarkCard extends StatelessWidget {
   final Ride r;
   final List<MapLabel> labels;
@@ -515,7 +589,7 @@ class _MapCard extends StatelessWidget {
             initialCameraFit: CameraFit.coordinates(
               coordinates: pts,
               // chừa chỗ cho tiêu đề ở trên (và nhãn), dải số liệu ở dưới
-              padding: EdgeInsets.fromLTRB(28, showRoute ? 100 : 82, 28, story ? 270 : 150),
+              padding: EdgeInsets.fromLTRB(22, showRoute ? 64 : 46, 22, story ? 58 : 50),
               maxZoom: 17,
             ),
             interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
@@ -527,42 +601,47 @@ class _MapCard extends StatelessWidget {
               Polyline(points: pts, strokeWidth: 4.5, color: const Color(0xFFFF6B00)),
             ]),
             MapLabelLayer(labels,
-                keepOut: EdgeInsets.fromLTRB(0, showRoute ? 84 : 66, 0, story ? 250 : 128)),
+                size: LabelSize.compact,
+                keepOut: EdgeInsets.fromLTRB(0, showRoute ? 50 : 32, 0, story ? 46 : 38)),
           ],
         ),
-      // Dải tối phía trên cho tiêu đề
-      const Align(
+      // Dải tối mỏng phía trên cho tiêu đề
+      Align(
         alignment: Alignment.topCenter,
         child: SizedBox(
-          height: 90,
+          height: showRoute ? 54 : 36,
           width: double.infinity,
           child: DecoratedBox(
-            decoration: BoxDecoration(
+            decoration: const BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Color(0xE6000000), Color(0x00000000)],
+                colors: [Color(0xD9000000), Color(0x00000000)],
               ),
             ),
           ),
         ),
       ),
-      Positioned(left: 18, right: 18, top: 16, child: _Header(r, showRoute: showRoute)),
-      // Dải số liệu ở đáy, nền tối đặc để đọc rõ
+      Positioned(left: 12, right: 12, top: 8, child: _SlimHeader(r, showRoute: showRoute)),
+      // Dải số liệu một dòng ở đáy
       Positioned(
         left: 0,
         right: 0,
         bottom: 0,
         child: Container(
           color: const Color(0xE6101215),
-          padding: EdgeInsets.fromLTRB(18, 12, 18, story ? 22 : 16),
-          child: _Numbers(r, story),
+          padding: EdgeInsets.fromLTRB(12, 6, 12, story ? 12 : 10),
+          child: _SlimNumbers(r),
         ),
       ),
-      const Positioned(
-        right: 6,
-        bottom: 2,
-        child: Text(kMapCredit, style: TextStyle(fontSize: 8, color: Colors.white54)),
+      Positioned(
+        right: 4,
+        bottom: story ? 44 : 38,
+        child: Container(
+          color: Colors.white70,
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: const Text(kMapCredit, style: TextStyle(fontSize: 7, color: Colors.black87)),
+        ),
       ),
     ]);
   }

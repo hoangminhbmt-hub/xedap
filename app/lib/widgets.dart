@@ -18,16 +18,19 @@ const kDanger = Color(0xFFFF4757);
 /// Bản đồ nền CARTO Voyager (dữ liệu OpenStreetMap). Không dùng thẳng tile.openstreetmap.org
 /// vì một số nhà mạng (VNPT) chặn tên miền openstreetmap.org.
 /// [retina]: ô ảnh 512 px cho ảnh chia sẻ nét; [provider]: để biết khi nào tải xong.
+/// Bản đồ nền: Esri World Street Map (tên đường tiếng Việt, nhanh); ô nào lỗi thì lấy từ
+/// máy chủ OpenStreetMap Đức. (CARTO đã đòi khoá API từ 12/2026; openstreetmap.org bị VNPT chặn.)
+/// [retina] giữ để tương thích – hai nguồn này không có ô @2x.
 TileLayer osmTiles({bool retina = false, TileProvider? provider}) => TileLayer(
       urlTemplate:
-          'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}${retina ? '@2x' : ''}.png',
-      subdomains: const ['a', 'b', 'c', 'd'],
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      fallbackUrl: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
       userAgentPackageName: 'com.hanhtrinh.hanh_trinh',
-      maxNativeZoom: 20,
+      maxNativeZoom: 19,
       tileProvider: provider,
     );
 
-const kMapCredit = '© OpenStreetMap © CARTO';
+const kMapCredit = 'Bản đồ © Esri · © OpenStreetMap';
 
 Widget osmAttribution() => const SimpleAttributionWidget(
       source: Text(kMapCredit),
@@ -151,16 +154,18 @@ class RoutePainter extends CustomPainter {
       labels,
       (ll) => Offset(ox + (ll.longitude * cos(lat0) - minX) * scale, oy + (-ll.latitude - minY) * scale),
       Offset.zero & size,
+      size: LabelSize.compact,
     );
+    const ls = LabelSize.compact;
     for (final p in placed) {
       if (p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi) {
-        canvas.drawCircle(p.point, 4, Paint()..color = Colors.white);
+        canvas.drawCircle(p.point, ls.dot / 2, Paint()..color = Colors.white);
       }
     }
     for (final p in placed) {
-      canvas.drawRRect(RRect.fromRectAndRadius(p.box, const Radius.circular(7)),
+      canvas.drawRRect(RRect.fromRectAndRadius(p.box, Radius.circular(ls.radius)),
           Paint()..color = labelColor(p.label.kind));
-      p.painter.paint(canvas, p.box.topLeft + const Offset(6, 3));
+      p.painter.paint(canvas, p.box.topLeft + Offset(ls.padX, ls.padY));
     }
   }
 
@@ -238,6 +243,15 @@ Color labelColor(LabelKind k) => switch (k) {
 
 const _labelStyle = TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800);
 
+/// Cỡ nhãn: thường (trong app) và gọn (ảnh chia sẻ, bản đồ tổng kết – nhường chỗ cho bản đồ)
+class LabelSize {
+  final double font, maxWidth, padX, padY, dot, radius;
+  const LabelSize(this.font, this.maxWidth, this.padX, this.padY, this.dot, this.radius);
+  static const normal = LabelSize(11, 140, 6, 3, 8, 7);
+  static const compact = LabelSize(9, 170, 4, 2, 6, 5);
+  TextStyle get style => _labelStyle.copyWith(fontSize: font);
+}
+
 class PlacedLabel {
   final MapLabel label;
   final Offset point;
@@ -248,19 +262,20 @@ class PlacedLabel {
 
 /// Đặt nhãn trên ảnh: thử phía trên điểm, rồi phía dưới; chạm nhãn đã đặt hoặc ra ngoài [area]
 /// thì bỏ. Nhãn đứng trước trong danh sách (đầu/cuối) được ưu tiên.
-List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) project, Rect area) {
+List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) project, Rect area,
+    {LabelSize size = LabelSize.normal}) {
   final out = <PlacedLabel>[];
   for (final l in labels) {
     final text = labelText(l);
     if (text.isEmpty) continue;
     final pt = project(l.pos);
     final tp = TextPainter(
-      text: TextSpan(text: text, style: _labelStyle),
+      text: TextSpan(text: text, style: size.style),
       textDirection: TextDirection.ltr,
       maxLines: 1,
       ellipsis: '…',
-    )..layout(maxWidth: 140);
-    final w = tp.width + 12, h = tp.height + 6;
+    )..layout(maxWidth: size.maxWidth);
+    final w = tp.width + size.padX * 2, h = tp.height + size.padY * 2;
     if (!area.contains(pt)) continue;
     final maxLeft = max(area.left, area.right - w);
     final left = (pt.dx - w / 2).clamp(area.left, maxLeft).toDouble();
@@ -288,23 +303,25 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
 class MapLabelLayer extends StatelessWidget {
   final List<MapLabel> labels;
   final EdgeInsets keepOut;
-  const MapLabelLayer(this.labels, {this.keepOut = EdgeInsets.zero, super.key});
+  final LabelSize size;
+  const MapLabelLayer(this.labels,
+      {this.keepOut = EdgeInsets.zero, this.size = LabelSize.normal, super.key});
 
   @override
   Widget build(BuildContext context) {
     final cam = MapCamera.of(context);
-    final size = cam.size;
-    final placed = placeLabels(labels, cam.latLngToScreenOffset, keepOut.deflateRect(Offset.zero & size));
+    final placed = placeLabels(labels, cam.latLngToScreenOffset, keepOut.deflateRect(Offset.zero & cam.size),
+        size: size);
     return IgnorePointer(
       child: Stack(children: [
         for (final p in placed)
           if (p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi)
             Positioned(
-              left: p.point.dx - 4,
-              top: p.point.dy - 4,
+              left: p.point.dx - size.dot / 2,
+              top: p.point.dy - size.dot / 2,
               child: Container(
-                width: 8,
-                height: 8,
+                width: size.dot,
+                height: size.dot,
                 decoration: BoxDecoration(
                     color: Colors.white,
                     shape: BoxShape.circle,
@@ -317,12 +334,12 @@ class MapLabelLayer extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: labelColor(p.label.kind),
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(size.radius),
               ),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 3, 6, 3),
+                padding: EdgeInsets.symmetric(horizontal: size.padX, vertical: size.padY),
                 child: Text(labelText(p.label),
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: _labelStyle),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: size.style),
               ),
             ),
           ),

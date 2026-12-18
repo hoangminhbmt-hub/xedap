@@ -150,9 +150,9 @@ Khoá ký APK cố định lưu trong GitHub Secrets (`XEDAP_KEYSTORE_B64`, `XED
 Build trên máy: `cd app` → `flutter build apk --release --split-per-abi --target-platform android-arm64` (cần `app/android/key.properties` trỏ tới khoá ký – file này không đưa lên GitHub). Kiểm tra: `flutter test`.
 **Giữ kỹ khoá ký** (`hanhtrinh.keystore`): mất khoá thì bản mới không cài đè được, phải gỡ app và mất lịch sử chuyến đi.
 
-**Bản đồ và địa danh:** bản đồ nền dùng **CARTO Voyager** (dữ liệu © OpenStreetMap) vì DNS của VNPT chặn tên miền `openstreetmap.org`. Tra địa danh dùng dịch vụ có sẵn của Android, dự phòng OpenStreetMap Nominatim (không dùng được trên mạng VNPT). Tên phường/xã, tỉnh/thành sau sáp nhập 2025 có thể chưa cập nhật hết.
+**Bản đồ và địa danh:** bản đồ nền dùng **Esri World Street Map (dự phòng OpenStreetMap Đức)** (dữ liệu © OpenStreetMap) vì DNS của VNPT chặn tên miền `openstreetmap.org`. Tra địa danh dùng dịch vụ có sẵn của Android, dự phòng OpenStreetMap Nominatim (không dùng được trên mạng VNPT). Tên phường/xã, tỉnh/thành sau sáp nhập 2025 có thể chưa cập nhật hết.
 
-**Phiên bản:** mỗi bản đánh mốc `vX.Y.Z` trên GitHub (tab *Tags*). 1.8.0 – tra địa điểm nhanh (song song, Photon thay Nominatim bị VNPT chặn, nút Bỏ qua); 1.7.0 – nhắc bảo dưỡng qua Zalo; 1.6.0 – tự động nhắc bảo dưỡng; 1.5.0 – địa điểm dọc đường; 1.4.0 – nhãn trên bản đồ, bản đồ mọi cung đường, bảo dưỡng; 1.3.0 – Tắt hẳn; 1.2.x – địa danh, tên đường, ảnh chia sẻ chi tiết, leo dốc chính xác hơn; 1.1.0 – liên kết đi xe/canh xe, Tìm xe, té ngã; 1.0.0 – gộp ghi hành trình + canh xe.
+**Phiên bản:** mỗi bản đánh mốc `vX.Y.Z` trên GitHub (tab *Tags*). 1.8.1 – bản đồ nền Esri (CARTO đòi khoá API), ảnh chia sẻ bản đồ to, số liệu một dòng; 1.8.0 – tra địa điểm nhanh (song song, Photon thay Nominatim bị VNPT chặn, nút Bỏ qua); 1.7.0 – nhắc bảo dưỡng qua Zalo; 1.6.0 – tự động nhắc bảo dưỡng; 1.5.0 – địa điểm dọc đường; 1.4.0 – nhãn trên bản đồ, bản đồ mọi cung đường, bảo dưỡng; 1.3.0 – Tắt hẳn; 1.2.x – địa danh, tên đường, ảnh chia sẻ chi tiết, leo dốc chính xác hơn; 1.1.0 – liên kết đi xe/canh xe, Tìm xe, té ngã; 1.0.0 – gộp ghi hành trình + canh xe.
 
 ## Thời gian dùng pin (4 pin AA 2.000 mAh, ước tính)
 
