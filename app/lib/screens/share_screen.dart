@@ -6,6 +6,7 @@ import '../format.dart';
 import '../guard.dart';
 import '../models.dart';
 import '../places.dart';
+import '../poi.dart';
 import '../sharing.dart';
 import '../storage.dart';
 import '../widgets.dart';
@@ -28,7 +29,7 @@ class _ShareScreenState extends State<ShareScreen> {
   final _key = GlobalKey();
   late final _caption = TextEditingController(text: Sharing.caption(widget.ride));
   CardSize _size = CardSize.square;
-  CardStyle _style = CardStyle.dark;
+  CardStyle _style = CardStyle.map;
   Map<String, String> _installed = {}; // tên app -> gói đã cài
   bool _busy = false;
   late Ride _r = widget.ride;
@@ -39,7 +40,7 @@ class _ShareScreenState extends State<ShareScreen> {
   String _tilesFor = '';
 
   List<MapLabel> get _labels =>
-      _showPlaces ? mapLabels(_r.places, _r.latLngs, max: 6) : const [];
+      _showPlaces ? [...mapLabels(_r.places, _r.latLngs, max: 8), ...poiLabels(_r.pois)] : const [];
 
   Future<void> _lookup() async {
     final before = Sharing.caption(_r);
@@ -62,9 +63,30 @@ class _ShareScreenState extends State<ShareScreen> {
     });
   }
 
+
+  /// Tự bổ sung tên đường (nếu thiếu) và địa điểm dọc đường (nếu chưa tìm)
+  Future<void> _enrich() async {
+    if (!Enrich.needed(_r)) return;
+    final before = _r;
+    final r = await Enrich.run(_r, progress: (m) {
+      if (mounted) setState(() => _geoProgress = m);
+    });
+    if (!mounted) return;
+    setState(() {
+      _r = r;
+      _geoProgress = null;
+    });
+    _afterEnrich(before);
+  }
+
+  void _afterEnrich(Ride before) {
+    if (_caption.text == Sharing.caption(before)) _caption.text = Sharing.caption(_r);
+  }
+
   @override
   void initState() {
     super.initState();
+    _enrich();
     if (widget.target?.name == 'Instagram' || widget.target?.name == 'TikTok') {
       _size = CardSize.story;
     }
@@ -229,7 +251,8 @@ class _ShareScreenState extends State<ShareScreen> {
         ),
         if (_r.places.isNotEmpty) ...[
           SwitchListTile(
-            title: const Text('Hiện địa danh trên ảnh'),
+            subtitle: _geoProgress == null ? null : Text(_geoProgress!),
+            title: const Text('Hiện địa danh, địa điểm trên ảnh'),
             value: _showPlaces,
             onChanged: (v) => setState(() => _showPlaces = v),
           ),

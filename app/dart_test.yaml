@@ -1,0 +1,3 @@
+tags:
+  network:
+    skip: "Can mang - chay: flutter test --run-skipped -t network"

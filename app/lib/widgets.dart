@@ -153,7 +153,7 @@ class RoutePainter extends CustomPainter {
       Offset.zero & size,
     );
     for (final p in placed) {
-      if (p.label.kind == LabelKind.mid) {
+      if (p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi) {
         canvas.drawCircle(p.point, 4, Paint()..color = Colors.white);
       }
     }
@@ -226,12 +226,14 @@ String labelText(MapLabel l) => switch (l.kind) {
       LabelKind.end => l.text.isEmpty ? '🏁' : '🏁 ${l.text}',
       LabelKind.mid => l.text,
       LabelKind.loop => '● ${l.text} 🏁',
+      LabelKind.poi => l.text,
     };
 
 Color labelColor(LabelKind k) => switch (k) {
       LabelKind.start || LabelKind.loop => const Color(0xE62E7D32),
       LabelKind.end => const Color(0xE6C62828),
       LabelKind.mid => const Color(0xD9000000),
+      LabelKind.poi => const Color(0xE61A3A8F),
     };
 
 const _labelStyle = TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800);
@@ -259,11 +261,20 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
       ellipsis: '…',
     )..layout(maxWidth: 140);
     final w = tp.width + 12, h = tp.height + 6;
+    if (!area.contains(pt)) continue;
     final maxLeft = max(area.left, area.right - w);
     final left = (pt.dx - w / 2).clamp(area.left, maxLeft).toDouble();
-    for (final top in [pt.dy - h - 9, pt.dy + 9]) {
-      final box = Rect.fromLTWH(left, top, w, h);
+    // Thử: trên, dưới, phải, trái điểm
+    final spots = [
+      Offset(left, pt.dy - h - 9),
+      Offset(left, pt.dy + 9),
+      Offset(pt.dx + 9, pt.dy - h / 2),
+      Offset(pt.dx - 9 - w, pt.dy - h / 2),
+    ];
+    for (final o in spots) {
+      final box = o & Size(w, h);
       if (box.top < area.top || box.bottom > area.bottom) continue;
+      if (box.left < area.left || box.right > area.right) continue;
       if (out.any((o) => o.box.inflate(3).overlaps(box))) continue;
       out.add(PlacedLabel(l, pt, box, tp));
       break;
@@ -287,7 +298,7 @@ class MapLabelLayer extends StatelessWidget {
     return IgnorePointer(
       child: Stack(children: [
         for (final p in placed)
-          if (p.label.kind == LabelKind.mid)
+          if (p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi)
             Positioned(
               left: p.point.dx - 4,
               top: p.point.dy - 4,

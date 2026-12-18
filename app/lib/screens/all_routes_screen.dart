@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import '../format.dart';
 import '../models.dart';
 import '../places.dart';
+import '../poi.dart';
 import '../widgets.dart';
 
 enum _Period { all, d30, year }
@@ -65,6 +66,10 @@ class _AllRoutesScreenState extends State<AllRoutesScreen> {
     final km = rides.fold(0.0, (a, r) => a + r.distanceM) / 1000;
     final labels = [
       for (final e in wards.entries) MapLabel(LatLng(e.value.lat, e.value.lng), e.key, LabelKind.mid),
+      // địa điểm nổi bật (mức 1–2) của mọi chuyến
+      ...poiLabels([
+        for (final r in rides) ...?r.pois?.where((p) => p.prio <= 2),
+      ]..sort((a, b) => a.prio.compareTo(b.prio))),
     ];
 
     return Scaffold(

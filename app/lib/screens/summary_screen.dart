@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 
 import '../format.dart';
 import '../places.dart';
+import '../poi.dart';
 import '../guard.dart';
 import '../models.dart';
 import '../sharing.dart';
@@ -43,6 +44,24 @@ class _SummaryScreenState extends State<SummaryScreen> {
       });
     }
   }
+
+
+  /// Tự bổ sung tên đường (nếu thiếu) và địa điểm dọc đường (nếu chưa tìm)
+  Future<void> _enrich() async {
+    if (!Enrich.needed(_r)) return;
+    final before = _r;
+    final r = await Enrich.run(_r, progress: (m) {
+      if (mounted) setState(() => _geoProgress = m);
+    });
+    if (!mounted) return;
+    setState(() {
+      _r = r;
+      _geoProgress = null;
+    });
+    _afterEnrich(before);
+  }
+
+  void _afterEnrich(Ride before) {}
 
   Widget _route(Ride r) => Container(
         margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -99,6 +118,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
   void initState() {
     super.initState();
     _loadApps();
+    _enrich();
   }
 
   Future<void> _loadApps() async {
@@ -180,12 +200,29 @@ class _SummaryScreenState extends State<SummaryScreen> {
                   PolylineLayer(polylines: [
                     Polyline(points: pts, strokeWidth: 5, color: Colors.deepOrange),
                   ]),
-                  MapLabelLayer(mapLabels(r.places, pts, max: 8)),
+                  MapLabelLayer([...mapLabels(r.places, pts, max: 8), ...poiLabels(r.pois)]),
                   osmAttribution(),
                 ],
               ),
             ),
+          if (_geoProgress != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Row(children: [
+                const SizedBox(
+                    width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 10),
+                Text(_geoProgress!, style: const TextStyle(color: Colors.white70)),
+              ]),
+            ),
           _route(r),
+          if ((r.pois ?? const []).isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Text(
+                  'Địa điểm dọc đường: ${r.pois!.take(12).map((p) => '${p.icon} ${p.name}').join(' · ')}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            ),
           const SizedBox(height: 16),
           ShareCard(r),
         ],

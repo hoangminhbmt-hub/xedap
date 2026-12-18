@@ -161,7 +161,7 @@ class Geo {
 
 // ---------------- Nhãn địa danh trên ảnh ----------------
 
-enum LabelKind { start, mid, end, loop }
+enum LabelKind { start, mid, end, loop, poi }
 
 class MapLabel {
   final LatLng pos;

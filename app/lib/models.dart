@@ -2,8 +2,10 @@ import 'package:latlong2/latlong.dart';
 
 import 'elevation.dart';
 import 'places.dart';
+import 'poi.dart';
 
 export 'places.dart' show PlaceMark;
+export 'poi.dart' show Poi;
 
 enum VehicleMode { bike, moto }
 
@@ -38,9 +40,13 @@ class Ride {
   final int movingSec, elapsedSec;
   final List<TrackPoint> points;
   final List<PlaceMark> places;
+  final List<Poi>? pois; // null = chưa tìm địa điểm
+  final bool streetsTried; // đã tự tra bù tên đường
 
   Ride({
     this.places = const [],
+    this.pois,
+    this.streetsTried = false,
     required this.id,
     required this.mode,
     required this.start,
@@ -68,9 +74,13 @@ class Ride {
         'elapsed': elapsedSec,
         'pts': points.map((p) => p.toJson()).toList(),
         if (places.isNotEmpty) 'pl': places.map((p) => p.toJson()).toList(),
+        if (pois != null) 'poi': pois!.map((p) => p.toJson()).toList(),
+        if (streetsTried) 'st': true,
       };
 
-  Ride withPlaces(List<PlaceMark> pl) => Ride(
+  Ride withPlaces(List<PlaceMark> pl) => copyWith(places: pl);
+
+  Ride copyWith({List<PlaceMark>? places, List<Poi>? pois, bool? streetsTried}) => Ride(
         id: id,
         mode: mode,
         start: start,
@@ -81,7 +91,9 @@ class Ride {
         movingSec: movingSec,
         elapsedSec: elapsedSec,
         points: points,
-        places: pl,
+        places: places ?? this.places,
+        pois: pois ?? this.pois,
+        streetsTried: streetsTried ?? this.streetsTried,
       );
 
   factory Ride.fromJson(Map<String, dynamic> j) {
@@ -105,6 +117,8 @@ class Ride {
       places: ((j['pl'] as List?) ?? [])
           .map((e) => PlaceMark.fromJson(e as Map<String, dynamic>))
           .toList(),
+      pois: (j['poi'] as List?)?.map((e) => Poi.fromJson(e as Map<String, dynamic>)).toList(),
+      streetsTried: j['st'] == true,
     );
   }
 }
