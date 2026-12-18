@@ -157,23 +157,7 @@ class RoutePainter extends CustomPainter {
       size: LabelSize.tiny,
       route: [for (var i = 0; i < pts.length; i += pts.length > 800 ? pts.length ~/ 800 : 1) at(i), at(pts.length - 1)],
     );
-    const ls = LabelSize.tiny;
-    paintLeaders(canvas, placed, ls);
-    for (final p in placed) {
-      if (p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi) {
-        canvas.drawCircle(p.point, ls.dot / 2, Paint()..color = Colors.white);
-      }
-    }
-    for (final p in placed) {
-      final at = p.box.topLeft + Offset(ls.padX, ls.padY);
-      (TextPainter(
-        text: TextSpan(text: labelTextFor(p.label, ls), style: ls.halo),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout(maxWidth: ls.maxWidth))
-          .paint(canvas, at);
-      p.painter.paint(canvas, at);
-    }
+    paintLabels(canvas, placed, LabelSize.tiny);
   }
 
   @override
@@ -248,7 +232,9 @@ Color labelColor(LabelKind k) => switch (k) {
       LabelKind.poi => const Color(0xE61A3A8F),
     };
 
-const _labelStyle = TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800);
+// Phông cố định để ảnh chia sẻ giống nhau trên mọi máy (máy đổi phông hệ thống cũng vậy)
+const _labelStyle =
+    TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800, fontFamily: 'Roboto');
 
 /// Cỡ nhãn: thường (trong app) và gọn (ảnh chia sẻ, bản đồ tổng kết – nhường chỗ cho bản đồ)
 class LabelSize {
@@ -260,8 +246,8 @@ class LabelSize {
   static const normal = LabelSize(11, 140, 6, 3, 8, 7);
   static const compact = LabelSize(9, 170, 4, 2, 6, 5);
   /// Ảnh chia sẻ: chữ nhỏ (phóng ảnh lên mới đọc), đủ tên, không che bản đồ
-  static const tiny = LabelSize(6.5, 600, 1, 0, 5, 0, boxed: false);
-  TextStyle get style => _labelStyle.copyWith(fontSize: font, height: boxed ? null : 1.1);
+  static const tiny = LabelSize(6.5, 600, 1.5, 1, 5, 0, boxed: false);
+  TextStyle get style => _labelStyle.copyWith(fontSize: font);
   TextStyle get halo => style.copyWith(
       color: null,
       foreground: Paint()
@@ -307,14 +293,41 @@ void paintLeaders(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
   }
 }
 
-class _LeaderPainter extends CustomPainter {
+/// Vẽ chấm, đường kẻ nối, nền nhãn (kiểu hộp) hoặc viền chữ (kiểu nhỏ), rồi chữ.
+void paintLabels(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
+  if (!size.boxed) paintLeaders(canvas, placed, size);
+  for (final p in placed) {
+    if (size.boxed && p.label.kind != LabelKind.mid && p.label.kind != LabelKind.poi) continue;
+    final r = size.dot / 2;
+    canvas.drawCircle(p.point, r + (size.boxed ? 1 : 0.8),
+        Paint()..color = size.boxed ? Colors.black54 : Colors.white);
+    canvas.drawCircle(p.point, r, Paint()..color = size.boxed ? Colors.white : dotColor(p.label.kind));
+  }
+  for (final p in placed) {
+    final at = p.box.topLeft + Offset(size.padX, size.padY);
+    if (size.boxed) {
+      canvas.drawRRect(RRect.fromRectAndRadius(p.box, Radius.circular(size.radius)),
+          Paint()..color = labelColor(p.label.kind));
+    } else {
+      (TextPainter(
+        text: TextSpan(text: labelTextFor(p.label, size), style: size.halo),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout(maxWidth: size.maxWidth))
+          .paint(canvas, at);
+    }
+    p.painter.paint(canvas, at);
+  }
+}
+
+class _LabelPainter extends CustomPainter {
   final List<PlacedLabel> placed;
   final LabelSize size;
-  _LeaderPainter(this.placed, this.size);
+  _LabelPainter(this.placed, this.size);
   @override
-  void paint(Canvas canvas, Size s) => paintLeaders(canvas, placed, size);
+  void paint(Canvas canvas, Size s) => paintLabels(canvas, placed, size);
   @override
-  bool shouldRepaint(_LeaderPainter o) => true;
+  bool shouldRepaint(_LabelPainter o) => true;
 }
 
 class PlacedLabel {
@@ -414,52 +427,8 @@ class MapLabelLayer extends StatelessWidget {
     ];
     final placed = placeLabels(labels, cam.latLngToScreenOffset, keepOut.deflateRect(Offset.zero & cam.size),
         size: size, route: route);
-    return IgnorePointer(
-      child: Stack(children: [
-        if (!size.boxed)
-          Positioned.fill(child: CustomPaint(painter: _LeaderPainter(placed, size))),
-        for (final p in placed)
-          if (!size.boxed || p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi)
-            Positioned(
-              left: p.point.dx - size.dot / 2,
-              top: p.point.dy - size.dot / 2,
-              child: Container(
-                width: size.dot,
-                height: size.dot,
-                decoration: BoxDecoration(
-                    color: size.boxed ? Colors.white : dotColor(p.label.kind),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: size.boxed ? Colors.black54 : Colors.white, width: size.boxed ? 1 : 0.8)),
-              ),
-            ),
-        for (final p in placed)
-          if (!size.boxed)
-            Positioned.fromRect(
-              rect: p.box,
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: size.padX, vertical: size.padY),
-                child: Stack(children: [
-                  Text(labelTextFor(p.label, size), maxLines: 1, softWrap: false, style: size.halo),
-                  Text(labelTextFor(p.label, size), maxLines: 1, softWrap: false, style: size.style),
-                ]),
-              ),
-            )
-          else
-          Positioned.fromRect(
-            rect: p.box,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: labelColor(p.label.kind),
-                borderRadius: BorderRadius.circular(size.radius),
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: size.padX, vertical: size.padY),
-                child: Text(labelText(p.label),
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: size.style),
-              ),
-            ),
-          ),
-      ]),
-    );
+    // Vẽ bằng chính TextPainter đã dùng để đo – chữ luôn khớp khung, không phụ thuộc cỡ chữ
+    // hệ thống của máy (trước đây Text phóng theo cài đặt máy nên bị xén chân, cắt đuôi).
+    return IgnorePointer(child: CustomPaint(painter: _LabelPainter(placed, size), size: Size.infinite));
   }
 }

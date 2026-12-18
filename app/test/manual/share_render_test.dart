@@ -50,6 +50,7 @@ void main() {
     );
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 3;
+    t.platformDispatcher.textScaleFactorTestValue = double.parse(Platform.environment['SCALE'] ?? '1');
     await t.pumpWidget(MaterialApp(theme: ThemeData.dark().copyWith(textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')), home: RepaintBoundary(key: const ValueKey('screen'), child: ShareScreen(ride, target: socialApps.firstWhere((a) => a.name == 'Zalo')))));
     for (var k = 0; k < 12; k++) {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 700)));

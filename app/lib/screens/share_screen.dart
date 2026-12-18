@@ -207,7 +207,7 @@ class _ShareScreenState extends State<ShareScreen> {
     final geoBusy = _geoProgress != null;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Chia sẻ chuyến đi'),
+        title: const Text('Chia sẻ'),
         actions: [
           IconButton(
               tooltip: 'Lưu ảnh vào máy',
@@ -231,12 +231,15 @@ class _ShareScreenState extends State<ShareScreen> {
                 FittedBox(
                   child: RepaintBoundary(
                     key: _key,
-                    child: SizedBox(
+                    // Ảnh không phóng chữ theo cài đặt máy: giống nhau trên mọi điện thoại
+                    child: MediaQuery.withNoTextScaling(
+                      child: SizedBox(
                       width: 360,
                       height: h,
                       child: _style == CardStyle.dark
                           ? _DarkCard(_r, _labels, story: story)
                           : _MapCard(_r, _labels, _tiles, story: story, key: ValueKey(mk)),
+                      ),
                     ),
                   ),
                 ),
@@ -280,41 +283,51 @@ class _ShareScreenState extends State<ShareScreen> {
                 const SizedBox(width: 8),
               ]),
             ),
-          // Tuỳ chọn: một hàng
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-            child: Row(children: [
-              SegmentedButton<CardSize>(
-                style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: CardSize.square, label: Text('Vuông')),
-                  ButtonSegment(value: CardSize.story, label: Text('Story')),
-                ],
-                selected: {_size},
-                onSelectionChanged: (v) => setState(() => _size = v.first),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SegmentedButton<CardStyle>(
-                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: CardStyle.dark, label: Text('Tối')),
-                    ButtonSegment(value: CardStyle.map, label: Text('Bản đồ')),
-                  ],
-                  selected: {_style},
-                  onSelectionChanged: (v) => setState(() => _style = v.first),
+          // Tuỳ chọn: một hàng, hai nút bằng nhau. Chữ chỉ to theo hệ thống ở mức vừa phải
+          // để máy đặt cỡ chữ lớn không làm vỡ hàng.
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.15,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
+              child: Row(children: [
+                Expanded(
+                  child: SegmentedButton<CardSize>(
+                    style: _segStyle,
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: CardSize.square, label: _SegText('Vuông')),
+                      ButtonSegment(value: CardSize.story, label: _SegText('Story')),
+                    ],
+                    selected: {_size},
+                    onSelectionChanged: (v) => setState(() => _size = v.first),
+                  ),
                 ),
-              ),
-              if (_r.places.isNotEmpty || (_r.pois ?? const []).isNotEmpty)
-                IconButton(
-                  tooltip: _showPlaces ? 'Ẩn địa danh trên ảnh' : 'Hiện địa danh trên ảnh',
-                  onPressed: () => setState(() => _showPlaces = !_showPlaces),
-                  icon: Icon(_showPlaces ? Icons.label : Icons.label_off_outlined,
-                      color: _showPlaces ? kAccent : Colors.white38),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SegmentedButton<CardStyle>(
+                    style: _segStyle,
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: CardStyle.dark, label: _SegText('Tối')),
+                      ButtonSegment(value: CardStyle.map, label: _SegText('Bản đồ')),
+                    ],
+                    selected: {_style},
+                    onSelectionChanged: (v) => setState(() => _style = v.first),
+                  ),
                 ),
-            ]),
+                SizedBox(
+                  width: 44,
+                  child: (_r.places.isNotEmpty || (_r.pois ?? const []).isNotEmpty)
+                      ? IconButton(
+                          tooltip: _showPlaces ? 'Ẩn địa danh trên ảnh' : 'Hiện địa danh trên ảnh',
+                          onPressed: () => setState(() => _showPlaces = !_showPlaces),
+                          icon: Icon(_showPlaces ? Icons.label : Icons.label_off_outlined,
+                              color: _showPlaces ? kAccent : Colors.white38),
+                        )
+                      : null,
+                ),
+              ]),
+            ),
           ),
           // Chú thích: một dòng, bấm để sửa
           InkWell(
@@ -397,6 +410,21 @@ class _ShareScreenState extends State<ShareScreen> {
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đã hiểu'))],
         ),
       );
+}
+
+const _segStyle = ButtonStyle(
+  visualDensity: VisualDensity.compact,
+  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4)),
+  minimumSize: WidgetStatePropertyAll(Size(0, 40)),
+);
+
+/// Chữ trong nút chọn: một dòng, không gãy chữ (co nhỏ nếu thiếu chỗ)
+class _SegText extends StatelessWidget {
+  final String text;
+  const _SegText(this.text);
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, softWrap: false));
 }
 
 class _AppButton extends StatelessWidget {
