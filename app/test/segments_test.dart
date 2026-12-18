@@ -3,8 +3,9 @@ import 'package:hanh_trinh/models.dart';
 import 'package:hanh_trinh/places.dart';
 import 'package:hanh_trinh/segments.dart';
 import 'package:hanh_trinh/weather.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 
-/// Lộ trình chữ Z: đi Đông 4 km (Nguyễn Tất Thành), rẽ Bắc 1 km (Lê Duẩn), rẽ Đông 3,5 km (Y Jút)
+/// Lộ trình chữ Z: đi Đông 4 km (Nguyễn Tất Thành), rẽ Bắc 0,8 km (Lê Duẩn), rẽ Đông 3,5 km (Y Jút)
 (List<TrackPoint>, List<double>) zRoute() {
   const lat0 = 12.66, lng0 = 108.03;
   const mLat = 1 / 110574.0, mLng = 1 / 108640.0; // độ cho 1 m ở vĩ độ ~12,7
@@ -18,7 +19,7 @@ import 'package:hanh_trinh/weather.dart';
   }
 
   add();
-  for (final (dx, dy, len) in [(1.0, 0.0, 4000.0), (0.0, 1.0, 1000.0), (1.0, 0.0, 3500.0)]) {
+  for (final (dx, dy, len) in [(1.0, 0.0, 4000.0), (0.0, 1.0, 800.0), (1.0, 0.0, 3500.0)]) {
     for (var s = 20.0; s <= len; s += 20) {
       x += dx * 20;
       y += dy * 20;
@@ -41,7 +42,7 @@ void main() {
     mark(pts, km, 2.0, 'Lê Hồng Phong'), // tra nhầm sang đường cắt ngang
     mark(pts, km, 2.25, 'Đường Nguyễn Tất Thành'),
     mark(pts, km, 4.2, 'Lê Duẩn'), // mẫu tra sau chỗ rẽ thật (km 4,0)
-    mark(pts, km, 5.25, 'Y Jút'),
+    mark(pts, km, 5.05, 'Y Jút'),
   ];
   final ll = [for (final p in pts) p.latLng];
 
@@ -49,14 +50,25 @@ void main() {
     final segs = routeSegments(ll, marks);
     expect(segs.map((s) => s.name), ['Nguyễn Tất Thành', 'Lê Duẩn', 'Y Jút']);
     expect(segs[0].meters / 1000, closeTo(4.0, 0.1));
-    expect(segs[1].meters / 1000, closeTo(1.0, 0.1));
+    expect(segs[1].meters / 1000, closeTo(0.8, 0.1));
     expect(segs[2].meters / 1000, closeTo(3.5, 0.1));
   });
 
-  test('chỉ ghi đoạn dài (≥ 3 km và ≥ 15% chuyến)', () {
+  test('chỉ ghi đoạn từ 1 km (chuyến ngắn)', () {
     final long = longSegments(routeSegments(ll, marks));
     expect(long.map((s) => s.name), ['Nguyễn Tất Thành', 'Y Jút']);
     expect(segmentText(long.first), 'Nguyễn Tất Thành · 4,0 km');
+  });
+
+  test('chuyến dài tự nâng mức (4% chuyến), tối đa 8 nhãn', () {
+    final segs = [
+      for (var i = 0; i < 20; i++)
+        Segment('Đường $i', i * 5000.0, i * 5000.0 + (i.isEven ? 4500 : 3500), const LatLng(0, 0)),
+    ];
+    // tổng ~98,5 km -> mức ~3,9 km: chỉ các đoạn 4,5 km; tối đa 8
+    final long = longSegments(segs);
+    expect(long.length, 8);
+    expect(long.every((s) => s.meters == 4500), isTrue);
   });
 
   test('nhãn ảnh: km đoạn dài trước, rồi tên đường xuất phát và về đích', () {
@@ -70,7 +82,7 @@ void main() {
   });
 
   test('ngược gió: gió Đông thổi tới, đi về phía Đông 7,5/8,5 km', () {
-    expect(headwindShare(ll, 90), closeTo(7.5 / 8.5, 0.02));
+    expect(headwindShare(ll, 90), closeTo(7.5 / 8.3, 0.02));
     expect(headwindShare(ll, 270), closeTo(0, 0.01)); // gió Tây: xuôi gió
     expect(windDirText(45), 'ĐB');
     expect(windDirText(350), 'B');
@@ -83,10 +95,11 @@ void main() {
     final (temp, rest1, line2) = weatherLines(r)!;
     expect(temp, '22°');
     expect(rest1, ' cảm giác 21° · ẩm 84% · nhiều mây · không mưa');
-    expect(line2, 'gió Đ 14 km/h, giật 25 · ngược gió 88% · UV 0 · AQI 38 tốt');
+    expect(line2, 'gió Đ 14 km/h, giật 25 · ngược gió 90% · UV 0 · AQI 38 tốt');
     // Lưu và đọc lại chuyến đi giữ nguyên thời tiết
     final back = Ride.fromJson(r.toJson());
     expect(back.weather!.aqi, 38);
     expect(back.weather!.windDir, 90);
   });
 }
+

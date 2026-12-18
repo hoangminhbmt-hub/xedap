@@ -99,11 +99,13 @@ List<Segment> routeSegments(List<LatLng> pts, List<PlaceMark> marks) {
   ];
 }
 
-/// Đoạn đủ dài để ghi lên ảnh: ≥ 3 km và ≥ 15% chuyến; tối đa 5 đoạn dài nhất (theo thứ tự đi).
-List<Segment> longSegments(List<Segment> segs, {int maxCount = 5}) {
+/// Đoạn đủ dài để ghi lên ảnh: từ 1 km (chuyến dài thì từ 4% chuyến: 50 km → 2 km,
+/// 100 km → 4 km); tối đa 8 đoạn dài nhất, theo thứ tự đi.
+List<Segment> longSegments(List<Segment> segs, {int maxCount = 8}) {
   if (segs.isEmpty) return const [];
   final total = segs.last.endM - segs.first.startM;
-  final ok = segs.where((s) => s.meters >= 3000 && s.meters >= total * 0.15).toList()
+  final minM = max(1000.0, total * 0.04);
+  final ok = segs.where((s) => s.meters >= minM).toList()
     ..sort((a, b) => b.meters.compareTo(a.meters));
   final keep = ok.take(maxCount).toSet();
   return [for (final s in segs) if (keep.contains(s)) s];

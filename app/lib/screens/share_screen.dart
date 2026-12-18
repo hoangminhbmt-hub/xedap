@@ -598,14 +598,23 @@ class _Numbers extends StatelessWidget {
       children: [
         km,
         const SizedBox(height: 8),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          _Mini('Thời gian', fmtDur(r.movingSec)),
-          _Mini('Trung bình', fmtNum(r.avgKmh), 'km/h'),
-          _Mini('Tối đa', fmtNum(r.maxKmh), 'km/h'),
-          r.mode == VehicleMode.bike
-              ? _Mini('Calo', '${r.kcal.round()}', 'kcal')
-              : _Mini('Leo dốc', '${r.elevGain.round()}', 'm'),
-        ]),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(children: [
+            _Mini('Thời gian', fmtDur(r.movingSec)),
+            const SizedBox(width: 16),
+            _Mini('Trung bình', fmtNum(r.avgKmh), 'km/h'),
+            const SizedBox(width: 16),
+            _Mini('Tối đa', fmtNum(r.maxKmh), 'km/h'),
+            const SizedBox(width: 16),
+            if (r.mode == VehicleMode.bike) ...[
+              _Mini('Calo', '${r.kcal.round()}', 'kcal'),
+              const SizedBox(width: 16),
+            ],
+            _Mini('Leo dốc', '${r.elevGain.round()}', 'm'),
+          ]),
+        ),
       ],
     );
   }
@@ -756,9 +765,11 @@ class _SlimNumbers extends StatelessWidget {
             const SizedBox(width: 10),
             item('max', fmtNum(r.maxKmh), 'km/h'),
             const SizedBox(width: 10),
-            r.mode == VehicleMode.bike
-                ? item('🔥', '${r.kcal.round()}', 'kcal')
-                : item('⛰', '${r.elevGain.round()}', 'm'),
+            if (r.mode == VehicleMode.bike) ...[
+              item('🔥', '${r.kcal.round()}', 'kcal'),
+              const SizedBox(width: 10),
+            ],
+            item('⛰', '${r.elevGain.round()}', 'm'),
           ]),
         ),
       ),
