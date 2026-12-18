@@ -139,7 +139,11 @@ async function main() {
     if (wantStreet && !map.hasLayer(street)) { street.addTo(map); map.removeLayer(plain); }
     if (!wantStreet && !map.hasLayer(plain)) { plain.addTo(map); map.removeLayer(street); }
     document.getElementById('hint').style.display = wantStreet ? 'none' : '';
-    const boxes = [];
+    // Vùng bị che (tiêu đề, số liệu, nút): coi như nhãn đã đặt để nhãn khác né ra
+    const boxes = ['top', 'stats', 'fit', 'hint'].map(id => document.getElementById(id))
+      .concat([...document.querySelectorAll('.leaflet-control-zoom')])
+      .filter(e => e && e.offsetParent !== null)
+      .map(e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; });
     const size = map.getSize();
     for (const x of labels) {
       let show = z >= minZoom(x.l[2]);
