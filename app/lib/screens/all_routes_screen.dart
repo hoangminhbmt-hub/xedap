@@ -68,7 +68,7 @@ class _AllRoutesScreenState extends State<AllRoutesScreen> {
       for (final e in wards.entries) MapLabel(LatLng(e.value.lat, e.value.lng), e.key, LabelKind.mid),
       // địa điểm nổi bật (mức 1–2) của mọi chuyến
       ...poiLabels([
-        for (final r in rides) ...?r.pois?.where((p) => p.prio <= 2),
+        for (final r in rides) ...?r.pois?.where((p) => p.prio <= 3),
       ]..sort((a, b) => a.prio.compareTo(b.prio))),
     ];
 
@@ -115,7 +115,7 @@ class _AllRoutesScreenState extends State<AllRoutesScreen> {
                         coordinates: all, padding: const EdgeInsets.all(36), maxZoom: 16),
                   ),
                   children: [
-                    osmTiles(noText: _labels),
+                    _labels ? const ZoomTiles() : osmTiles(),
                     PolylineLayer(polylines: [
                       for (final (mode, pts) in routes)
                         Polyline(
@@ -125,7 +125,7 @@ class _AllRoutesScreenState extends State<AllRoutesScreen> {
                               .withValues(alpha: 0.75),
                         ),
                     ]),
-                    if (_labels) MapLabelLayer(labels),
+                    if (_labels) MapLabelLayer(labels, byZoom: true),
                     osmAttribution(),
                   ],
                 ),

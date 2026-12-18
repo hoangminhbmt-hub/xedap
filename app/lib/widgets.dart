@@ -36,6 +36,26 @@ TileLayer osmTiles({bool retina = false, TileProvider? provider, bool noText = f
 
 const kMapCredit = 'Bản đồ © Esri · © OpenStreetMap';
 
+/// Từ mức phóng này bản đồ nền hiện tên đường (như Google Maps): nhìn rộng thì nền trơn để
+/// nhãn của app dễ đọc, phóng gần thì hiện đủ tên đường, hẻm.
+const kStreetZoom = 15.0;
+
+/// Nền bản đồ đổi theo mức phóng: xa – không chữ, gần – có tên đường.
+class ZoomTiles extends StatelessWidget {
+  const ZoomTiles({super.key});
+  @override
+  Widget build(BuildContext context) => osmTiles(noText: MapCamera.of(context).zoom < kStreetZoom);
+}
+
+/// Mức phóng tối thiểu để hiện một nhãn: nhãn lộ trình và địa điểm nổi bật luôn hiện;
+/// trường, chùa, cây xăng từ mức 14; khách sạn, ngân hàng 15,5; quán xá 16,5.
+double minZoomFor(MapLabel l) => switch (l.prio) {
+      0 || 1 => 0,
+      2 => 14,
+      3 => 15.5,
+      _ => 16.5,
+    };
+
 Widget osmAttribution() => const SimpleAttributionWidget(
       source: Text(kMapCredit),
       backgroundColor: Colors.black54,
@@ -251,12 +271,14 @@ class LabelSize {
   static const compact = LabelSize(9, 170, 4, 2, 6, 5);
   /// Ảnh chia sẻ: chữ nhỏ (phóng ảnh lên mới đọc), đủ tên, không che bản đồ
   static const tiny = LabelSize(6.5, 600, 1.5, 1, 5, 0, boxed: false);
+  /// Ảnh chia sẻ độ phân giải cao (bản đồ dựng to gấp 3 rồi thu lại): cỡ gần bằng tên đường
+  static const hd = LabelSize(13, 900, 3, 2, 10, 0, boxed: false);
   TextStyle get style => _labelStyle.copyWith(fontSize: font);
   TextStyle get halo => style.copyWith(
       color: null,
       foreground: Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
+        ..strokeWidth = max(2.0, font * 0.3)
         ..strokeJoin = StrokeJoin.round
         ..color = const Color(0xE6000000));
   double get gap => boxed ? 9 : dot / 2 + 2;
@@ -370,6 +392,7 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
     final text = labelTextFor(l, size);
     if (text.isEmpty) continue;
     final pt = project(l.pos);
+    if (!area.contains(pt)) continue; // ngoài khung: khỏi đo chữ (đỡ nặng khi kéo bản đồ)
     final tp = TextPainter(
       text: TextSpan(text: text, style: size.style),
       textDirection: TextDirection.ltr,
@@ -377,7 +400,6 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
       ellipsis: '…',
     )..layout(maxWidth: size.maxWidth);
     final w = tp.width + size.padX * 2, h = tp.height + size.padY * 2;
-    if (!area.contains(pt)) continue;
     final maxLeft = max(area.left, area.right - w);
     final left = (pt.dx - w / 2).clamp(area.left, maxLeft).toDouble();
     // Thử: trên, dưới, phải, trái điểm
@@ -418,8 +440,14 @@ class MapLabelLayer extends StatelessWidget {
   final LabelSize size;
   /// Đường đi: nhãn không đè lên
   final List<LatLng> avoid;
+  /// Hiện dần địa điểm theo mức phóng (xem [minZoomFor])
+  final bool byZoom;
   const MapLabelLayer(this.labels,
-      {this.keepOut = EdgeInsets.zero, this.size = LabelSize.normal, this.avoid = const [], super.key});
+      {this.keepOut = EdgeInsets.zero,
+      this.size = LabelSize.normal,
+      this.avoid = const [],
+      this.byZoom = false,
+      super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -429,7 +457,8 @@ class MapLabelLayer extends StatelessWidget {
       for (var k = 0.0; k < avoid.length; k += step) cam.latLngToScreenOffset(avoid[k.floor()]),
       if (avoid.isNotEmpty) cam.latLngToScreenOffset(avoid.last),
     ];
-    final placed = placeLabels(labels, cam.latLngToScreenOffset, keepOut.deflateRect(Offset.zero & cam.size),
+    final shown = byZoom ? [for (final l in labels) if (cam.zoom >= minZoomFor(l)) l] : labels;
+    final placed = placeLabels(shown, cam.latLngToScreenOffset, keepOut.deflateRect(Offset.zero & cam.size),
         size: size, route: route);
     // Vẽ bằng chính TextPainter đã dùng để đo – chữ luôn khớp khung, không phụ thuộc cỡ chữ
     // hệ thống của máy (trước đây Text phóng theo cài đặt máy nên bị xén chân, cắt đuôi).

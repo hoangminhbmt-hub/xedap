@@ -46,7 +46,13 @@ void main() {
         PlaceMark('Tân An', 'Đắk Lắk', 5, pts[60].lat, pts[60].lng, t0, 'Nguyễn Tất Thành'),
         PlaceMark('Buôn Ma Thuột', 'Đắk Lắk', 11, pts[120].lat, pts[120].lng, t0, 'Lê Duẩn'),
       ],
-      pois: [Poi('Công viên Nguyễn Tất Thành', '🌳', 1, pts[40].lat, pts[40].lng, 40), Poi('Chợ Tân Thành', '🛒', 1, pts[90].lat, pts[90].lng, 90)],
+      pois: [Poi('Công viên Nguyễn Tất Thành', '🌳', 1, pts[40].lat, pts[40].lng, 40), Poi('Chợ Tân Thành', '🛒', 1, pts[90].lat, pts[90].lng, 90),
+        Poi('Trường THPT Chu Văn An', '🏫', 2, pts[20].lat, pts[20].lng, 20),
+        Poi('Chùa Khải Đoan', '🛕', 2, pts[70].lat, pts[70].lng, 70),
+        Poi('Petrolimex số 5', '⛽', 2, pts[110].lat, pts[110].lng, 110),
+        Poi('Khách sạn Sài Gòn', '🏨', 3, pts[30].lat, pts[30].lng, 30),
+        Poi('Cà phê Trung Nguyên', '☕', 4, pts[50].lat, pts[50].lng, 50),
+        Poi('Quán bún bò Huế', '🍜', 4, pts[100].lat, pts[100].lng, 100)],
     );
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 3;
@@ -59,7 +65,7 @@ void main() {
     final rb = t.renderObject<RenderRepaintBoundary>(
         find.descendant(of: find.byType(FittedBox), matching: find.byType(RepaintBoundary)).first);
     await t.runAsync(() async {
-      final img = await rb.toImage(pixelRatio: 3);
+      final img = await rb.toImage(pixelRatio: 6);
       final png = await img.toByteData(format: ui.ImageByteFormat.png);
       File(Platform.environment['OUT'] ?? 'share_demo.png').writeAsBytesSync(png!.buffer.asUint8List());
       final sb = t.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('screen')));

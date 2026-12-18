@@ -185,7 +185,10 @@ class MapLabel {
   final LatLng pos;
   final String text;
   final LabelKind kind;
-  const MapLabel(this.pos, this.text, this.kind);
+  /// Độ nổi bật của địa điểm (1 = chợ, di tích… 4 = quán xá); 0 = nhãn lộ trình, luôn hiện.
+  /// Bản đồ trong app dùng để hiện dần địa điểm khi phóng to (như Google Maps).
+  final int prio;
+  const MapLabel(this.pos, this.text, this.kind, {this.prio = 0});
 }
 
 /// Chọn tối đa [max] nhãn: điểm đầu, điểm cuối và các mốc giữa cách đều nhau.

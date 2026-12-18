@@ -7,6 +7,7 @@ import '../guard.dart';
 import '../models.dart';
 import '../places.dart';
 import '../poi.dart';
+import '../maplink.dart';
 import '../sharing.dart';
 import '../storage.dart';
 import '../widgets.dart';
@@ -39,8 +40,14 @@ class _ShareScreenState extends State<ShareScreen> {
   TrackedTileProvider _tiles = TrackedTileProvider();
   String _tilesFor = '';
 
-  List<MapLabel> get _labels =>
-      _showPlaces ? [...mapLabels(_r.places, _r.latLngs, max: 8), ...poiLabels(_r.pois, maxPrio: 2)] : const [];
+  // Ảnh bản đồ là ảnh độ phân giải cao: đặt sẵn cả địa điểm nhỏ (bạn bè phóng ảnh lên mới thấy);
+  // ảnh nền tối thì chỉ địa điểm nổi bật.
+  List<MapLabel> get _labels => _showPlaces
+      ? [
+          ...mapLabels(_r.places, _r.latLngs, max: 8),
+          ...poiLabels(_r.pois, maxPrio: _style == CardStyle.map ? 4 : 2),
+        ]
+      : const [];
 
   bool _skipped = false; // đã bấm Bỏ qua
 
@@ -148,8 +155,10 @@ class _ShareScreenState extends State<ShareScreen> {
       }
       if (mounted) setState(() => _waitMsg = null);
     }
+    // 360 x 6 = 2160 px (khổ dọc 2160 x 3840): gửi "HD" trong Zalo để giữ độ nét
     return Sharing.capture(
-        _key, 'hanh_trinh_${widget.ride.id}_${_size.name}_${_style.name}_${_labels.length}');
+        _key, 'hanh_trinh_${widget.ride.id}_${_size.name}_${_style.name}_${_labels.length}',
+        pixelRatio: 6);
   }
 
   Future<void> _run(Future<void> Function() f) async {
@@ -172,7 +181,9 @@ class _ShareScreenState extends State<ShareScreen> {
         if (!ok) {
           await Sharing.shareSheet(path, text);
         } else {
-          _snack('Đã chép chú thích – nếu ô chữ trống, nhấn giữ để Dán.');
+          _snack(a.name == 'Zalo'
+              ? 'Đã chép chú thích. Trong Zalo bấm "HD" trước khi gửi để bạn bè phóng ảnh đọc được tên đường.'
+              : 'Đã chép chú thích – nếu ô chữ trống, nhấn giữ để Dán.');
         }
       });
 
@@ -183,6 +194,14 @@ class _ShareScreenState extends State<ShareScreen> {
         } else {
           await Sharing.shareSheet(path, _caption.text.trim());
         }
+      });
+
+  /// Link bản đồ tương tác: người nhận mở trên trình duyệt, phóng to như Google Maps
+  Future<void> _sendLink() => _run(() async {
+        final url = mapLink(_r, [...mapLabels(_r.places, _r.latLngs, max: 10), ...poiLabels(_r.pois)]);
+        final text = '🗺️ Xem bản đồ cung đường, phóng to để thấy tên đường và địa điểm:\n$url';
+        await Clipboard.setData(ClipboardData(text: text));
+        await Sharing.shareText(text);
       });
 
   Future<void> _other() => _run(() async {
@@ -214,6 +233,10 @@ class _ShareScreenState extends State<ShareScreen> {
               tooltip: 'Lưu ảnh vào máy',
               onPressed: _busy ? null : _save,
               icon: const Icon(Icons.download)),
+          IconButton(
+              tooltip: 'Gửi link bản đồ (người nhận phóng to được)',
+              onPressed: _busy ? null : _sendLink,
+              icon: const Icon(Icons.link)),
           IconButton(
               tooltip: 'Xuất GPX (Strava, Garmin)',
               onPressed: _busy ? null : () => _run(() => Sharing.shareGpx(_r)),
@@ -406,7 +429,10 @@ class _ShareScreenState extends State<ShareScreen> {
             'Chú thích được tự chép vào bộ nhớ tạm: Facebook và Instagram không cho app khác '
             'điền sẵn chữ, bạn nhấn giữ ô viết bài > Dán.\n\n'
             'Nút ⬇ trên cùng: lưu ảnh vào máy. Nút đường đi: xuất GPX để nhập vào Strava, Garmin.\n\n'
-            'Địa danh trên ảnh chữ nhỏ – phóng ảnh lên để đọc.',
+            'Ảnh rất nét (2160 điểm ảnh): tên đường, địa điểm nhỏ – phóng ảnh lên để đọc. '
+            'Gửi Zalo nhớ bấm "HD" để không bị giảm nét.\n\n'
+            'Nút 🔗: gửi link bản đồ – người nhận mở trên trình duyệt, phóng to kéo như Google Maps. '
+            'Ai có link đều xem được cả lộ trình, kể cả điểm xuất phát.',
           ),
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đã hiểu'))],
         ),
@@ -671,29 +697,40 @@ class _MapCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final pts = r.latLngs;
     final showRoute = story || labels.isEmpty;
+    // Bản đồ dựng to gấp k lần rồi thu vào khung: mức phóng cao hơn, tên đường và địa điểm
+    // nhỏ mà vẫn nét trong ảnh 2160 px – nhìn tổng thể gọn, phóng ảnh lên đọc được.
+    const k = 3.0;
+    final h = story ? 640.0 : 360.0;
     return Stack(fit: StackFit.expand, children: [
       if (pts.length > 1)
-        FlutterMap(
-          options: MapOptions(
-            initialCameraFit: CameraFit.coordinates(
-              coordinates: pts,
-              // chừa chỗ cho tiêu đề ở trên (và nhãn), dải số liệu ở dưới
-              padding: EdgeInsets.fromLTRB(22, showRoute ? 64 : 46, 22, story ? 80 : 74),
-              maxZoom: 17,
+        FittedBox(
+          fit: BoxFit.fill,
+          child: SizedBox(
+            width: 360 * k,
+            height: h * k,
+            child: FlutterMap(
+              options: MapOptions(
+                initialCameraFit: CameraFit.coordinates(
+                  coordinates: pts,
+                  // chừa chỗ cho tiêu đề ở trên (và nhãn), dải số liệu ở dưới
+                  padding: EdgeInsets.fromLTRB(22, showRoute ? 64 : 46, 22, story ? 80 : 74) * k,
+                  maxZoom: 18,
+                ),
+                interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+              ),
+              children: [
+                osmTiles(provider: tiles),
+                PolylineLayer(polylines: [
+                  Polyline(points: pts, strokeWidth: 6 * k, color: Colors.black54),
+                  Polyline(points: pts, strokeWidth: 4 * k, color: const Color(0xFFFF6B00)),
+                ]),
+                MapLabelLayer(labels,
+                    size: LabelSize.hd,
+                    avoid: pts,
+                    keepOut: EdgeInsets.fromLTRB(0, showRoute ? 50 : 32, 0, story ? 70 : 64) * k),
+              ],
             ),
-            interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
           ),
-          children: [
-            osmTiles(retina: true, provider: tiles, noText: labels.isNotEmpty),
-            PolylineLayer(polylines: [
-              Polyline(points: pts, strokeWidth: 7, color: Colors.black54),
-              Polyline(points: pts, strokeWidth: 4.5, color: const Color(0xFFFF6B00)),
-            ]),
-            MapLabelLayer(labels,
-                size: LabelSize.tiny,
-                avoid: pts,
-                keepOut: EdgeInsets.fromLTRB(0, showRoute ? 50 : 32, 0, story ? 70 : 64)),
-          ],
         ),
       // Dải tối mỏng phía trên cho tiêu đề
       Align(

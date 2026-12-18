@@ -194,7 +194,7 @@ List<Poi> _order(List<Poi> pois, int n) {
 List<MapLabel> poiLabels(List<Poi>? pois, {int maxPrio = 4}) => [
       for (final p in pois ?? const <Poi>[])
         if (p.prio <= maxPrio)
-        MapLabel(LatLng(p.lat, p.lng), '${p.icon} ${p.name}', LabelKind.poi),
+        MapLabel(LatLng(p.lat, p.lng), '${p.icon} ${p.name}', LabelKind.poi, prio: p.prio),
     ];
 
 /// Bổ sung cho chuyến đã lưu: tên đường (nếu thiếu) và địa điểm (nếu chưa tìm).

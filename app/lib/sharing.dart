@@ -56,6 +56,9 @@ class Sharing {
         'TB ${fmtNum(r.avgKmh)} km/h $icon #HanhTrinh';
   }
 
+  /// Chia sẻ chữ (link) qua bảng chia sẻ chung.
+  static Future<void> shareText(String text) => SharePlus.instance.share(ShareParams(text: text));
+
   /// Bảng chia sẻ chung của Android.
   static Future<void> shareSheet(String path, String text) => SharePlus.instance.share(
       ShareParams(files: [XFile(path, mimeType: 'image/png')], text: text));

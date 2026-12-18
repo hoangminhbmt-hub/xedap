@@ -9,6 +9,7 @@ import '../models.dart';
 import '../sharing.dart';
 import '../storage.dart';
 import '../widgets.dart';
+import 'route_map_screen.dart';
 import 'share_screen.dart';
 
 class SummaryScreen extends StatefulWidget {
@@ -53,6 +54,10 @@ class _SummaryScreenState extends State<SummaryScreen> {
     }
   }
 
+
+  /// Nhãn bản đồ trong app: đủ mọi địa điểm, phóng to tới đâu hiện thêm tới đó
+  List<MapLabel> _mapLabels(Ride r) =>
+      [...mapLabels(r.places, r.latLngs, max: 10), ...poiLabels(r.pois)];
 
   /// Tự bổ sung tên đường (nếu thiếu) và địa điểm dọc đường (nếu chưa tìm)
   Future<void> _enrich() async {
@@ -195,24 +200,49 @@ class _SummaryScreenState extends State<SummaryScreen> {
           ),
           if (pts.length > 1)
             SizedBox(
-              height: 240,
-              child: FlutterMap(
-                options: MapOptions(
-                  initialCameraFit: CameraFit.coordinates(
-                      coordinates: pts, padding: const EdgeInsets.all(32)),
-                  interactionOptions: const InteractionOptions(
-                      flags: InteractiveFlag.pinchZoom | InteractiveFlag.drag),
+              height: 260,
+              child: Stack(children: [
+                FlutterMap(
+                  options: MapOptions(
+                    initialCameraFit: CameraFit.coordinates(
+                        coordinates: pts, padding: const EdgeInsets.all(32)),
+                    interactionOptions: const InteractionOptions(
+                        flags: InteractiveFlag.pinchZoom |
+                            InteractiveFlag.drag |
+                            InteractiveFlag.doubleTapZoom),
+                  ),
+                  children: [
+                    const ZoomTiles(),
+                    PolylineLayer(polylines: [
+                      Polyline(points: pts, strokeWidth: 5, color: Colors.deepOrange),
+                    ]),
+                    MapLabelLayer(_mapLabels(r), size: LabelSize.compact, byZoom: true),
+                    osmAttribution(),
+                  ],
                 ),
-                children: [
-                  osmTiles(noText: true),
-                  PolylineLayer(polylines: [
-                    Polyline(points: pts, strokeWidth: 5, color: Colors.deepOrange),
-                  ]),
-                  MapLabelLayer([...mapLabels(r.places, pts, max: 8), ...poiLabels(r.pois)],
-                      size: LabelSize.compact),
-                  osmAttribution(),
-                ],
-              ),
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: Material(
+                    color: Colors.black87,
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => RouteMapScreen(
+                              '${r.mode.label} ${fmtDate(r.start)}', pts, _mapLabels(r)))),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.fullscreen, color: Colors.white),
+                          SizedBox(width: 4),
+                          Text('Phóng to', style: TextStyle(color: Colors.white)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
             ),
           if (_geoProgress != null)
             Padding(

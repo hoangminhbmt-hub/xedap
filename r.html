@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Hành Trình – bản đồ cung đường</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #0e1013; font-family: Roboto, system-ui, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  .panel { position: absolute; z-index: 1000; left: 8px; right: 8px; background: rgba(16,18,21,.92);
+           color: #fff; border-radius: 12px; padding: 8px 12px; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+  #top { top: 8px; }
+  #top .brand { color: #ffd400; font-weight: 900; font-size: 14px; }
+  #top .date { font-size: 13px; opacity: .85; }
+  #top .route { font-size: 13px; font-weight: 700; margin-top: 2px; }
+  #stats { bottom: 22px; display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+  #stats .km { font-size: 34px; font-weight: 900; line-height: 1; }
+  #stats .u { font-size: 12px; opacity: .7; }
+  #stats .v { font-size: 17px; font-weight: 800; }
+  #hint { position: absolute; z-index: 1000; top: 86px; left: 50%; transform: translateX(-50%);
+          background: rgba(0,0,0,.75); color: #fff; font-size: 13px; padding: 5px 12px; border-radius: 14px;
+          pointer-events: none; white-space: nowrap; }
+  #fit { position: absolute; z-index: 1000; right: 10px; bottom: 112px; width: 46px; height: 46px;
+         border-radius: 50%; border: 0; background: #1a1d22; color: #fff; font-size: 22px;
+         box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  .lbl { white-space: nowrap; font-weight: 800; font-size: 12px; color: #fff; padding: 2px 6px;
+         border-radius: 6px; transform: translate(-50%, -135%); display: inline-block; }
+  .lbl.k0, .lbl.k3 { background: rgba(46,125,50,.92); }
+  .lbl.k2 { background: rgba(198,40,40,.92); }
+  .lbl.k1 { background: rgba(0,0,0,.82); }
+  .lbl.k4 { background: rgba(26,58,143,.9); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; box-sizing: border-box;
+         transform: translate(-50%, -50%); }
+  .leaflet-div-icon { background: none; border: 0; }
+  #err { color: #fff; padding: 40px 20px; text-align: center; font-size: 16px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+'use strict';
+// Toàn bộ dữ liệu chuyến đi nằm trong link (sau dấu #, nén zlib, base64url) – trang này
+// không gửi dữ liệu đi đâu, không lưu gì.
+const STREET_ZOOM = 15;
+const minZoom = p => p <= 1 ? 0 : p === 2 ? 14 : p === 3 ? 15.5 : 16.5;
+const KIND = { start: 0, mid: 1, end: 2, loop: 3, poi: 4 };
+
+function fail(msg) {
+  document.body.innerHTML = '<div id="err">' + msg + '</div>';
+}
+
+async function unpack(hash) {
+  let b64 = hash.replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return JSON.parse(await new Response(stream).text());
+}
+
+function decodePolyline(s) {
+  const pts = [];
+  let i = 0, lat = 0, lng = 0;
+  const next = () => {
+    let r = 0, sh = 0, b;
+    do { b = s.charCodeAt(i++) - 63; r |= (b & 0x1f) << sh; sh += 5; } while (b >= 0x20);
+    return (r & 1) ? ~(r >> 1) : (r >> 1);
+  };
+  while (i < s.length) { lat += next(); lng += next(); pts.push([lat / 1e5, lng / 1e5]); }
+  return pts;
+}
+
+const num = (v, d = 1) => v.toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
+function dur(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  const p = n => String(n).padStart(2, '0');
+  return h ? h + ':' + p(m) + ':' + p(sec) : m + ':' + p(sec);
+}
+const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function labelText(l) {
+  const [, , , k, t] = l;
+  if (k === KIND.start) return '● ' + t;
+  if (k === KIND.end) return t ? '🏁 ' + t : '🏁';
+  if (k === KIND.loop) return '● ' + t + ' 🏁';
+  return t;
+}
+
+async function main() {
+  const hash = location.hash.slice(1);
+  if (!hash) return fail('Link không có dữ liệu chuyến đi.');
+  if (typeof DecompressionStream === 'undefined')
+    return fail('Trình duyệt này quá cũ. Hãy mở link bằng Chrome hoặc Safari mới.');
+  let d;
+  try { d = await unpack(hash); } catch (e) { return fail('Link bị lỗi hoặc bị cắt mất một phần.'); }
+
+  const pts = decodePolyline(d.p);
+  const bike = d.m === 'b';
+  const km = d.d / 1000, avg = d.s > 0 ? d.d / d.s * 3.6 : 0;
+  const date = new Date(d.t * 1000).toLocaleString('vi-VN',
+    { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  document.title = (bike ? '🚴 ' : '🏍️ ') + num(km, 2) + ' km – Hành Trình';
+
+  const map = L.map('map', { zoomControl: false, attributionControl: true, maxZoom: 19 });
+  const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  const attr = 'Bản đồ © Esri · © OpenStreetMap';
+  const plain = L.tileLayer(esri + 'Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    { maxNativeZoom: 16, maxZoom: 19, attribution: attr });
+  const street = L.tileLayer(esri + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    { maxNativeZoom: 19, maxZoom: 19, attribution: attr });
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+  L.polyline(pts, { color: '#000', opacity: .45, weight: 9 }).addTo(map);
+  const line = L.polyline(pts, { color: '#ff6b00', weight: 5 }).addTo(map);
+  const fit = () => map.fitBounds(line.getBounds(), { paddingTopLeft: [30, 90], paddingBottomRight: [30, 110] });
+  fit();
+
+  // Chấm đầu / cuối
+  const dotAt = (p, color) => L.marker(p, { interactive: false,
+    icon: L.divIcon({ className: '', html: '<div class="dot" style="background:' + color + '"></div>' }) }).addTo(map);
+  if (pts.length) { dotAt(pts[0], '#2e7d32'); dotAt(pts[pts.length - 1], '#c62828'); }
+
+  // Nhãn: hiện dần theo mức phóng, bỏ nhãn chạm nhau (nhãn đứng trước được ưu tiên)
+  const labels = (d.l || []).map(l => {
+    const el = document.createElement('span');
+    el.className = 'lbl k' + l[3];
+    el.textContent = labelText(l);
+    const m = L.marker([l[0] / 1e5, l[1] / 1e5], { interactive: false,
+      icon: L.divIcon({ className: '', html: el, iconSize: null }) });
+    return { l, m, el, on: false };
+  });
+  function layout() {
+    const z = map.getZoom();
+    const wantStreet = z >= STREET_ZOOM;
+    if (wantStreet && !map.hasLayer(street)) { street.addTo(map); map.removeLayer(plain); }
+    if (!wantStreet && !map.hasLayer(plain)) { plain.addTo(map); map.removeLayer(street); }
+    document.getElementById('hint').style.display = wantStreet ? 'none' : '';
+    const boxes = [];
+    const size = map.getSize();
+    for (const x of labels) {
+      let show = z >= minZoom(x.l[2]);
+      if (show) {
+        const p = map.latLngToContainerPoint(x.m.getLatLng());
+        if (!x.w) { x.m.addTo(map); x.w = x.el.offsetWidth; x.h = x.el.offsetHeight; }
+        const b = { l: p.x - x.w / 2 - 3, r: p.x + x.w / 2 + 3, t: p.y - x.h * 1.35 - 3, b: p.y - x.h * .35 + 3 };
+        if (b.r < 0 || b.l > size.x || b.b < 0 || b.t > size.y) show = false;
+        else if (boxes.some(o => o.l < b.r && b.l < o.r && o.t < b.b && b.t < o.b)) show = false;
+        else boxes.push(b);
+      }
+      if (show && !map.hasLayer(x.m)) x.m.addTo(map);
+      if (!show && map.hasLayer(x.m)) map.removeLayer(x.m);
+    }
+  }
+
+  const top = document.createElement('div');
+  top.id = 'top'; top.className = 'panel';
+  top.innerHTML = '<span class="brand">' + (bike ? '🚴' : '🏍️') + ' HÀNH TRÌNH</span> ' +
+    '<span class="date">' + esc(date) + '</span>' +
+    (d.r ? '<div class="route">📍 ' + esc(d.r) + '</div>' : '');
+  const stats = document.createElement('div');
+  stats.id = 'stats'; stats.className = 'panel';
+  const item = (icon, v, u) => '<span><span class="u">' + icon + '</span> <span class="v">' + v + '</span>' +
+    (u ? ' <span class="u">' + u + '</span>' : '') + '</span>';
+  stats.innerHTML = '<span><span class="km">' + num(km, 2) + '</span> <span class="u">km</span></span>' +
+    item('⏱', dur(d.s)) + item('TB', num(avg)) + item('max', num(d.x / 10), 'km/h') +
+    (bike ? item('🔥', d.k, 'kcal') : item('⛰', d.e, 'm'));
+  const hint = document.createElement('div');
+  hint.id = 'hint'; hint.textContent = 'Phóng to để xem tên đường, địa điểm';
+  const btn = document.createElement('button');
+  btn.id = 'fit'; btn.title = 'Xem cả cung đường'; btn.textContent = '⤢'; btn.onclick = fit;
+  document.body.append(top, stats, hint, btn);
+
+  map.on('zoomend moveend', layout);
+  layout();
+}
+main();
+</script>
+</body>
+</html>
