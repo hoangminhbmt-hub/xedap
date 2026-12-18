@@ -49,11 +49,10 @@ class Sharing {
   }
 
   static String caption(Ride r) {
-    final verb = r.mode == VehicleMode.bike ? 'Vừa đạp' : 'Vừa chạy';
     final icon = r.mode == VehicleMode.bike ? '🚴' : '🏍️';
     final where = fromTo(r.places);
-    return '$verb ${fmtKm(r.distanceM)} km${where.isEmpty ? '' : ' $where'} trong ${fmtDur(r.movingSec)}, '
-        'TB ${fmtNum(r.avgKmh)} km/h $icon #HanhTrinh';
+    return '$icon ${fmtKm(r.distanceM)} km${where.isEmpty ? '' : ' $where'} trong ${fmtDur(r.movingSec)}, '
+        'TB ${fmtNum(r.avgKmh)} km/h #HanhTrinh';
   }
 
   /// Chia sẻ chữ (link) qua bảng chia sẻ chung.
@@ -61,7 +60,7 @@ class Sharing {
 
   /// Bảng chia sẻ chung của Android.
   static Future<void> shareSheet(String path, String text) => SharePlus.instance.share(
-      ShareParams(files: [XFile(path, mimeType: 'image/png')], text: text));
+      ShareParams(files: [XFile(path, mimeType: 'image/png')], text: text.isEmpty ? null : text));
 
   /// Xuất file GPX để nhập vào Strava, Garmin, Komoot...
   static Future<void> shareGpx(Ride r) async {

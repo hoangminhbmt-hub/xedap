@@ -28,7 +28,19 @@ class ShareScreen extends StatefulWidget {
 
 class _ShareScreenState extends State<ShareScreen> {
   final _key = GlobalKey();
-  late final _caption = TextEditingController(text: Sharing.caption(widget.ride));
+  // Lời nhắn gửi kèm ảnh: mặc định trống (chỉ gửi ảnh); người dùng tự viết, chèn biểu tượng
+  // hoặc bấm ✨ để điền câu số liệu gợi ý.
+  final _caption = TextEditingController();
+  static const _emojis = ['🚴', '💪', '🔥', '😄', '🎉', '☀️', '🌧️', '☕', '❤️', '👍'];
+
+  void _insert(String s) {
+    final v = _caption.value;
+    final sel = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    _caption.value = TextEditingValue(
+        text: v.text.replaceRange(sel.start, sel.end, s),
+        selection: TextSelection.collapsed(offset: sel.start + s.length));
+    setState(() {});
+  }
   CardSize _size = CardSize.square;
   CardStyle _style = CardStyle.map;
   Map<String, String> _installed = {}; // tên app -> gói đã cài
@@ -176,14 +188,14 @@ class _ShareScreenState extends State<ShareScreen> {
         final pkg = _installed[a.name];
         final path = await _image();
         final text = _caption.text.trim();
-        await Clipboard.setData(ClipboardData(text: text));
+        if (text.isNotEmpty) await Clipboard.setData(ClipboardData(text: text));
         final ok = pkg != null && await Guard.shareTo(pkg, path, 'image/png', text);
         if (!ok) {
           await Sharing.shareSheet(path, text);
         } else {
-          _snack(a.name == 'Zalo'
-              ? 'Đã chép chú thích. Trong Zalo bấm "HD" trước khi gửi để bạn bè phóng ảnh đọc được tên đường.'
-              : 'Đã chép chú thích – nếu ô chữ trống, nhấn giữ để Dán.');
+          final hd = a.name == 'Zalo' ? ' Trong Zalo bấm "HD" trước khi gửi để ảnh nét.' : '';
+          final paste = text.isEmpty ? '' : 'Đã chép lời nhắn – nếu ô chữ trống, nhấn giữ để Dán.';
+          if (hd.isNotEmpty || paste.isNotEmpty) _snack('$paste$hd'.trim());
         }
       });
 
@@ -225,6 +237,7 @@ class _ShareScreenState extends State<ShareScreen> {
     }
     final others = apps.where((a) => a.name != t?.name).toList();
     final geoBusy = _geoProgress != null;
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0; // bàn phím đang mở
     return Scaffold(
       appBar: AppBar(
         title: const Text('Chia sẻ'),
@@ -308,7 +321,8 @@ class _ShareScreenState extends State<ShareScreen> {
               ]),
             ),
           // Tuỳ chọn: một hàng, hai nút bằng nhau. Chữ chỉ to theo hệ thống ở mức vừa phải
-          // để máy đặt cỡ chữ lớn không làm vỡ hàng.
+          // để máy đặt cỡ chữ lớn không làm vỡ hàng. Đang gõ lời nhắn (bàn phím mở) thì ẩn bớt.
+          if (!typing)
           MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.15,
             child: Padding(
@@ -353,23 +367,54 @@ class _ShareScreenState extends State<ShareScreen> {
               ]),
             ),
           ),
-          // Chú thích: một dòng, bấm để sửa
-          InkWell(
-            onTap: _editCaption,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
-              child: Row(children: [
-                const Icon(Icons.short_text, size: 18, color: Colors.white60),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(_caption.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, color: Colors.white70)),
-                ),
-                const Icon(Icons.edit, size: 18, color: Colors.white60),
-              ]),
+          // Lời nhắn gửi kèm: để trống thì chỉ gửi ảnh
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: TextField(
+              controller: _caption,
+              minLines: 1,
+              maxLines: 2,
+              textCapitalization: TextCapitalization.sentences,
+              style: const TextStyle(fontSize: 15),
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: kPanel,
+                hintText: 'Lời nhắn (không bắt buộc)',
+                hintStyle: const TextStyle(color: Colors.white38, fontSize: 14),
+                contentPadding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                suffixIcon: _caption.text.isEmpty
+                    ? IconButton(
+                        tooltip: 'Gợi ý: điền số liệu chuyến đi',
+                        onPressed: () => setState(() => _caption.text = Sharing.caption(_r)),
+                        icon: const Text('✨', style: TextStyle(fontSize: 20)))
+                    : IconButton(
+                        tooltip: 'Xoá lời nhắn',
+                        onPressed: () => setState(() => _caption.clear()),
+                        icon: const Icon(Icons.close, color: Colors.white54)),
+              ),
             ),
+          ),
+          // Biểu tượng vui: chạm là chèn vào lời nhắn (vừa một hàng, không cuộn)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+            child: Row(children: [
+              for (final e in _emojis)
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _insert(e),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Center(
+                          child: FittedBox(child: Text(e, style: const TextStyle(fontSize: 22)))),
+                    ),
+                  ),
+                ),
+            ]),
           ),
           // Nút gửi: luôn ở đáy
           if (t != null)
@@ -391,6 +436,7 @@ class _ShareScreenState extends State<ShareScreen> {
                     style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               ),
             ),
+          if (!typing)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
             child: Wrap(alignment: WrapAlignment.center, children: [
@@ -402,23 +448,6 @@ class _ShareScreenState extends State<ShareScreen> {
         ]),
       ),
     );
-  }
-
-  Future<void> _editCaption() async {
-    final c = TextEditingController(text: _caption.text);
-    final v = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Chú thích'),
-        content: TextField(controller: c, autofocus: true, maxLines: 5, minLines: 2),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Huỷ')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Xong')),
-        ],
-      ),
-    );
-    c.dispose();
-    if (v != null && mounted) setState(() => _caption.text = v);
   }
 
   void _help() => showDialog<void>(
