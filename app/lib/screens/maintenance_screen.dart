@@ -5,6 +5,7 @@ import '../maintenance.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../widgets.dart';
+import 'reminder_screen.dart';
 
 /// Bảo dưỡng: mỗi hạng mục đếm số km đã đi kể từ lần reset; thay xong thì bấm Reset.
 class MaintenanceScreen extends StatelessWidget {
@@ -100,7 +101,26 @@ class _List extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = Maintenance.i.of(mode);
+    final mt = Maintenance.i;
+    final ch = [
+      'Thông báo + giọng nói',
+      if (mt.smsOn && mt.smsNumber.isNotEmpty) 'SMS',
+      if (mt.emailOn && mt.emailUser.isNotEmpty) 'Email',
+    ];
     return ListView(padding: const EdgeInsets.only(top: 8, bottom: 96), children: [
+      Card(
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+        color: const Color(0xFF16351F),
+        child: ListTile(
+          leading: const Icon(Icons.notifications_active, color: kStart),
+          title: const Text('Tự động nhắc khi sắp đến / đến hạn',
+              style: TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text('Qua: ${ch.join(' · ')}'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const ReminderScreen())),
+        ),
+      ),
       if (items.isEmpty)
         const Padding(
           padding: EdgeInsets.all(32),
@@ -160,7 +180,22 @@ class _ItemCard extends StatelessWidget {
           child: InkWell(
             onTap: () => _edit(context, item: it),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(it.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              Row(children: [
+                Expanded(
+                  child: Text(it.name,
+                      style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: it.enabled ? null : Colors.white38)),
+                ),
+                Switch(
+                  value: it.enabled,
+                  onChanged: (v) {
+                    it.enabled = v;
+                    Maintenance.i.changed();
+                  },
+                ),
+              ]),
               const SizedBox(height: 4),
               Text.rich(TextSpan(children: [
                 TextSpan(

@@ -126,6 +126,10 @@ class Guard extends ChangeNotifier {
       await _call<int>('sendSms', {'numbers': numbers, 'text': text}) ?? 0;
   static Future<bool> callNumber(String n) async => await _call<bool>('call', n) ?? false;
   static Future<void> crashSiren(bool on) => _call('crashSiren', on);
+
+  /// Thông báo trên điện thoại; bấm vào mở app tại [tab]
+  static Future<void> notify(int id, String title, String text, {String tab = 'maint'}) =>
+      _call('notify', {'id': id, 'title': title, 'text': text, 'tab': tab});
   Future<void> mute() => _call('mute');
   Future<void> testSiren() => _call('testSiren');
   Future<void> sleepBike() => _call('sleepBike');

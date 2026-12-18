@@ -222,6 +222,11 @@ class MainActivity : FlutterActivity() {
                     call.argument<String>("text") ?: "")
             )
             "call" -> result.success(callNumber(call.arguments as String))
+            "notify" -> {
+                showNotice(call.argument<Int>("id") ?: 100, call.argument<String>("title") ?: "",
+                    call.argument<String>("text") ?: "", call.argument<String>("tab") ?: "maint")
+                result.success(null)
+            }
             "crashSiren" -> {
                 if (call.arguments as Boolean) {
                     if (crashSiren == null) crashSiren = Siren(this).also { it.start() }
@@ -343,6 +348,29 @@ class MainActivity : FlutterActivity() {
     }
 
     /** Các quyền phải có đủ thì lần xin quyền đang chờ mới tính là thành công */
+    /** Thông báo thường (nhắc bảo dưỡng…): bấm vào mở app tại [tab] */
+    private fun showNotice(id: Int, title: String, text: String, tab: String) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            android.app.NotificationChannel("maint", "Nhắc bảo dưỡng xe", NotificationManager.IMPORTANCE_HIGH)
+        )
+        val open = android.app.PendingIntent.getActivity(
+            this, 3000 + id,
+            Intent(this, MainActivity::class.java).putExtra("tab", tab)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = android.app.Notification.Builder(this, "maint")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        try { nm.notify(id, n) } catch (e: SecurityException) { }
+    }
+
     private var permCheck: List<String> = emptyList()
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {

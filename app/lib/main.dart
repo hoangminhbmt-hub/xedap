@@ -5,6 +5,7 @@ import 'maintenance.dart';
 import 'power.dart';
 import 'screens/crash_screen.dart';
 import 'screens/guard_screen.dart';
+import 'screens/maintenance_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/ride_screen.dart';
 import 'screens/settings_screen.dart';
@@ -65,6 +66,8 @@ class _HomeState extends State<Home> {
     Guard.i.openTab.addListener(_openTab);
     Guard.i.shutdownReq.addListener(_fromNotification);
     Guard.i.init();
+    // Cho phép thông báo (nhắc bảo dưỡng tự động) – Android 13 trở lên mới hỏi
+    Guard.askPerms(['android.permission.POST_NOTIFICATIONS']);
     Tracker.i.crash.addListener(_onCrash);
   }
 
@@ -87,6 +90,15 @@ class _HomeState extends State<Home> {
 
   void _openTab() {
     if (Guard.i.openTab.value == 'guard') setState(() => _tab = 1);
+    // Bấm thông báo nhắc bảo dưỡng
+    if (Guard.i.openTab.value == 'maint') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const MaintenanceScreen()));
+        }
+      });
+    }
     // Lối tắt "Tắt hẳn" khi nhấn giữ biểu tượng app
     if (Guard.i.openTab.value == 'shutdown') {
       WidgetsBinding.instance.addPostFrameCallback((_) {

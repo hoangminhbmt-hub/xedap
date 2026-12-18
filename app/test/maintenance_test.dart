@@ -22,4 +22,26 @@ void main() {
     expect(oil.lastRunKm, 1600);
     expect(m.reminder(VehicleMode.moto), isNot(contains('thay nhớt máy')));
   });
+
+  test('tự nhắc: sắp đến hạn một lần, đến hạn, quá 100 km báo lại, reset xoá trạng thái', () {
+    final m = Maintenance.i..items = Maintenance.defaults();
+    final oil = m.of(VehicleMode.moto).firstWhere((x) => x.name == 'Thay nhớt máy');
+    final others = m.of(VehicleMode.moto).where((x) => x != oil);
+    for (final o in others) {
+      o.enabled = false;
+    }
+    oil.km = 1400;
+    expect(m.checkAlerts(VehicleMode.moto).single.$2, isFalse); // sắp đến hạn
+    expect(m.checkAlerts(VehicleMode.moto), isEmpty); // không báo lại
+    oil.km = 1510;
+    expect(m.checkAlerts(VehicleMode.moto).single.$2, isTrue); // đến hạn
+    oil.km = 1560;
+    expect(m.checkAlerts(VehicleMode.moto), isEmpty);
+    oil.km = 1615;
+    expect(m.checkAlerts(VehicleMode.moto).single.$2, isTrue); // quá thêm 100 km
+    expect(m.alertText(VehicleMode.moto, [(oil, true)]), contains('ĐẾN HẠN THAY NHỚT MÁY'));
+    m.reset(oil);
+    expect(oil.soonSent, isFalse);
+    expect(oil.dueSentKm, isNull);
+  });
 }
