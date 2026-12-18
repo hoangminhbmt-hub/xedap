@@ -204,7 +204,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                       flags: InteractiveFlag.pinchZoom | InteractiveFlag.drag),
                 ),
                 children: [
-                  osmTiles(),
+                  osmTiles(noText: true),
                   PolylineLayer(polylines: [
                     Polyline(points: pts, strokeWidth: 5, color: Colors.deepOrange),
                   ]),

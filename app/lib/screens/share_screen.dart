@@ -198,7 +198,8 @@ class _ShareScreenState extends State<ShareScreen> {
     final story = _size == CardSize.story;
     // Mỗi lần dựng lại bản đồ (đổi khổ / kiểu) cần bộ theo dõi ô bản đồ mới:
     // TileLayer tự huỷ tile provider khi bị gỡ.
-    final mk = '${_size.name}-${_style.name}';
+    // Khoá gồm cả bật/tắt nhãn: đổi nền (có chữ / không chữ) là dựng TileLayer mới
+    final mk = '${_size.name}-${_style.name}-${_labels.isNotEmpty}';
     if (mk != _tilesFor) {
       _tilesFor = mk;
       _tiles = TrackedTileProvider();
@@ -683,7 +684,7 @@ class _MapCard extends StatelessWidget {
             interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
           ),
           children: [
-            osmTiles(retina: true, provider: tiles),
+            osmTiles(retina: true, provider: tiles, noText: labels.isNotEmpty),
             PolylineLayer(polylines: [
               Polyline(points: pts, strokeWidth: 7, color: Colors.black54),
               Polyline(points: pts, strokeWidth: 4.5, color: const Color(0xFFFF6B00)),

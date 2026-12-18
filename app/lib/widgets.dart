@@ -21,12 +21,16 @@ const kDanger = Color(0xFFFF4757);
 /// Bản đồ nền: Esri World Street Map (tên đường tiếng Việt, nhanh); ô nào lỗi thì lấy từ
 /// máy chủ OpenStreetMap Đức. (CARTO đã đòi khoá API từ 12/2026; openstreetmap.org bị VNPT chặn.)
 /// [retina] giữ để tương thích – hai nguồn này không có ô @2x.
-TileLayer osmTiles({bool retina = false, TileProvider? provider}) => TileLayer(
-      urlTemplate:
-          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+/// [noText]: nền xám nhạt KHÔNG in chữ (Esri Light Gray Base) – dùng khi app tự đặt nhãn địa
+/// danh, để chữ của bản đồ không chồng lên nhãn. Nền này chỉ có tới mức phóng 16.
+TileLayer osmTiles({bool retina = false, TileProvider? provider, bool noText = false}) => TileLayer(
+      key: ValueKey(noText),
+      urlTemplate: noText
+          ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+          : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       fallbackUrl: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
       userAgentPackageName: 'com.hanhtrinh.hanh_trinh',
-      maxNativeZoom: 19,
+      maxNativeZoom: noText ? 16 : 19,
       tileProvider: provider,
     );
 

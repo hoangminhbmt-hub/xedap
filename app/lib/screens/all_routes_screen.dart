@@ -115,7 +115,7 @@ class _AllRoutesScreenState extends State<AllRoutesScreen> {
                         coordinates: all, padding: const EdgeInsets.all(36), maxZoom: 16),
                   ),
                   children: [
-                    osmTiles(),
+                    osmTiles(noText: _labels),
                     PolylineLayer(polylines: [
                       for (final (mode, pts) in routes)
                         Polyline(
