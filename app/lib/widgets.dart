@@ -154,18 +154,23 @@ class RoutePainter extends CustomPainter {
       labels,
       (ll) => Offset(ox + (ll.longitude * cos(lat0) - minX) * scale, oy + (-ll.latitude - minY) * scale),
       Offset.zero & size,
-      size: LabelSize.compact,
+      size: LabelSize.tiny,
     );
-    const ls = LabelSize.compact;
+    const ls = LabelSize.tiny;
     for (final p in placed) {
       if (p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi) {
         canvas.drawCircle(p.point, ls.dot / 2, Paint()..color = Colors.white);
       }
     }
     for (final p in placed) {
-      canvas.drawRRect(RRect.fromRectAndRadius(p.box, Radius.circular(ls.radius)),
-          Paint()..color = labelColor(p.label.kind));
-      p.painter.paint(canvas, p.box.topLeft + Offset(ls.padX, ls.padY));
+      final at = p.box.topLeft + Offset(ls.padX, ls.padY);
+      (TextPainter(
+        text: TextSpan(text: labelTextFor(p.label, ls), style: ls.halo),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout(maxWidth: ls.maxWidth))
+          .paint(canvas, at);
+      p.painter.paint(canvas, at);
     }
   }
 
@@ -246,11 +251,40 @@ const _labelStyle = TextStyle(color: Colors.white, fontSize: 11, fontWeight: Fon
 /// Cỡ nhãn: thường (trong app) và gọn (ảnh chia sẻ, bản đồ tổng kết – nhường chỗ cho bản đồ)
 class LabelSize {
   final double font, maxWidth, padX, padY, dot, radius;
-  const LabelSize(this.font, this.maxWidth, this.padX, this.padY, this.dot, this.radius);
+  /// false: chữ có viền tối, không hộp nền (kiểu nhãn bản đồ) – dùng cho ảnh chia sẻ
+  final bool boxed;
+  const LabelSize(this.font, this.maxWidth, this.padX, this.padY, this.dot, this.radius,
+      {this.boxed = true});
   static const normal = LabelSize(11, 140, 6, 3, 8, 7);
   static const compact = LabelSize(9, 170, 4, 2, 6, 5);
-  TextStyle get style => _labelStyle.copyWith(fontSize: font);
+  /// Ảnh chia sẻ: chữ nhỏ (phóng ảnh lên mới đọc), đủ tên, không che bản đồ
+  static const tiny = LabelSize(6.5, 600, 1, 0, 5, 0, boxed: false);
+  TextStyle get style => _labelStyle.copyWith(fontSize: font, height: boxed ? null : 1.1);
+  TextStyle get halo => style.copyWith(
+      color: null,
+      foreground: Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0xE6000000));
+  double get gap => boxed ? 9 : dot / 2 + 2;
 }
+
+/// Chữ nhãn theo cỡ: kiểu không hộp thì bỏ dấu ● (đã có chấm màu ở điểm)
+String labelTextFor(MapLabel l, LabelSize s) => s.boxed
+    ? labelText(l)
+    : switch (l.kind) {
+        LabelKind.start => l.text,
+        LabelKind.loop => '${l.text} 🏁',
+        _ => labelText(l),
+      };
+
+/// Màu chấm tại điểm của nhãn
+Color dotColor(LabelKind k) => switch (k) {
+      LabelKind.start || LabelKind.loop => const Color(0xFF2E7D32),
+      LabelKind.end => const Color(0xFFC62828),
+      _ => Colors.white,
+    };
 
 class PlacedLabel {
   final MapLabel label;
@@ -266,7 +300,7 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
     {LabelSize size = LabelSize.normal}) {
   final out = <PlacedLabel>[];
   for (final l in labels) {
-    final text = labelText(l);
+    final text = labelTextFor(l, size);
     if (text.isEmpty) continue;
     final pt = project(l.pos);
     final tp = TextPainter(
@@ -280,17 +314,18 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
     final maxLeft = max(area.left, area.right - w);
     final left = (pt.dx - w / 2).clamp(area.left, maxLeft).toDouble();
     // Thử: trên, dưới, phải, trái điểm
+    final g = size.gap;
     final spots = [
-      Offset(left, pt.dy - h - 9),
-      Offset(left, pt.dy + 9),
-      Offset(pt.dx + 9, pt.dy - h / 2),
-      Offset(pt.dx - 9 - w, pt.dy - h / 2),
+      Offset(left, pt.dy - h - g),
+      Offset(left, pt.dy + g),
+      Offset(pt.dx + g, pt.dy - h / 2),
+      Offset(pt.dx - g - w, pt.dy - h / 2),
     ];
     for (final o in spots) {
       final box = o & Size(w, h);
       if (box.top < area.top || box.bottom > area.bottom) continue;
       if (box.left < area.left || box.right > area.right) continue;
-      if (out.any((o) => o.box.inflate(3).overlaps(box))) continue;
+      if (out.any((o) => o.box.inflate(size.boxed ? 3 : 2).overlaps(box))) continue;
       out.add(PlacedLabel(l, pt, box, tp));
       break;
     }
@@ -315,7 +350,7 @@ class MapLabelLayer extends StatelessWidget {
     return IgnorePointer(
       child: Stack(children: [
         for (final p in placed)
-          if (p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi)
+          if (!size.boxed || p.label.kind == LabelKind.mid || p.label.kind == LabelKind.poi)
             Positioned(
               left: p.point.dx - size.dot / 2,
               top: p.point.dy - size.dot / 2,
@@ -323,12 +358,24 @@ class MapLabelLayer extends StatelessWidget {
                 width: size.dot,
                 height: size.dot,
                 decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: size.boxed ? Colors.white : dotColor(p.label.kind),
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.black54)),
+                    border: Border.all(color: size.boxed ? Colors.black54 : Colors.white, width: size.boxed ? 1 : 0.8)),
               ),
             ),
         for (final p in placed)
+          if (!size.boxed)
+            Positioned.fromRect(
+              rect: p.box,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: size.padX, vertical: size.padY),
+                child: Stack(children: [
+                  Text(labelTextFor(p.label, size), maxLines: 1, softWrap: false, style: size.halo),
+                  Text(labelTextFor(p.label, size), maxLines: 1, softWrap: false, style: size.style),
+                ]),
+              ),
+            )
+          else
           Positioned.fromRect(
             rect: p.box,
             child: DecoratedBox(

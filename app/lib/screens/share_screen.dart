@@ -512,10 +512,10 @@ class _SlimNumbers extends StatelessWidget {
   const _SlimNumbers(this.r);
   @override
   Widget build(BuildContext context) {
-    const v = TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white);
-    const u = TextStyle(fontSize: 9, color: Colors.white60);
+    const v = TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white);
+    const u = TextStyle(fontSize: 10, color: Colors.white70);
     Widget item(String icon, String value, [String unit = '']) => Text.rich(TextSpan(children: [
-          TextSpan(text: '$icon ', style: const TextStyle(fontSize: 10)),
+          TextSpan(text: '$icon ', style: const TextStyle(fontSize: 12, color: Colors.white70)),
           TextSpan(text: value, style: v),
           if (unit.isNotEmpty) TextSpan(text: ' $unit', style: u),
         ]));
@@ -523,8 +523,8 @@ class _SlimNumbers extends StatelessWidget {
       Text.rich(TextSpan(children: [
         TextSpan(
             text: fmtKm(r.distanceM),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, height: 1, color: Colors.white)),
-        const TextSpan(text: ' km', style: TextStyle(fontSize: 10, color: Colors.white70)),
+            style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900, height: 1, color: Colors.white)),
+        const TextSpan(text: ' km', style: TextStyle(fontSize: 13, color: Colors.white70)),
       ])),
       const SizedBox(width: 10),
       Expanded(
@@ -533,11 +533,11 @@ class _SlimNumbers extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: Row(children: [
             item('⏱', fmtDur(r.movingSec)),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             item('TB', fmtNum(r.avgKmh)),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             item('max', fmtNum(r.maxKmh), 'km/h'),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             r.mode == VehicleMode.bike
                 ? item('🔥', '${r.kcal.round()}', 'kcal')
                 : item('⛰', '${r.elevGain.round()}', 'm'),
@@ -589,7 +589,7 @@ class _MapCard extends StatelessWidget {
             initialCameraFit: CameraFit.coordinates(
               coordinates: pts,
               // chừa chỗ cho tiêu đề ở trên (và nhãn), dải số liệu ở dưới
-              padding: EdgeInsets.fromLTRB(22, showRoute ? 64 : 46, 22, story ? 58 : 50),
+              padding: EdgeInsets.fromLTRB(22, showRoute ? 64 : 46, 22, story ? 80 : 74),
               maxZoom: 17,
             ),
             interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
@@ -601,8 +601,8 @@ class _MapCard extends StatelessWidget {
               Polyline(points: pts, strokeWidth: 4.5, color: const Color(0xFFFF6B00)),
             ]),
             MapLabelLayer(labels,
-                size: LabelSize.compact,
-                keepOut: EdgeInsets.fromLTRB(0, showRoute ? 50 : 32, 0, story ? 46 : 38)),
+                size: LabelSize.tiny,
+                keepOut: EdgeInsets.fromLTRB(0, showRoute ? 50 : 32, 0, story ? 70 : 64)),
           ],
         ),
       // Dải tối mỏng phía trên cho tiêu đề
@@ -630,13 +630,13 @@ class _MapCard extends StatelessWidget {
         bottom: 0,
         child: Container(
           color: const Color(0xE6101215),
-          padding: EdgeInsets.fromLTRB(12, 6, 12, story ? 12 : 10),
+          padding: EdgeInsets.fromLTRB(12, 8, 12, story ? 14 : 10),
           child: _SlimNumbers(r),
         ),
       ),
       Positioned(
         right: 4,
-        bottom: story ? 44 : 38,
+        bottom: story ? 66 : 60,
         child: Container(
           color: Colors.white70,
           padding: const EdgeInsets.symmetric(horizontal: 3),
