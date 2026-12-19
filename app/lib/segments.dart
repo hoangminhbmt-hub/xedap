@@ -161,16 +161,16 @@ List<MapLabel> shareLabels(Ride r) {
           : '';
   const dist = Distance();
   final loop = dist(pts.first, pts.last) < 300;
-  // Km các đoạn dài đặt trước (ưu tiên khi xếp chống đè), rồi tới đầu / cuối
+  // Tên đường xuất phát / về đích đặt trước (không bị nhãn km chiếm chỗ), rồi km các đoạn
+  // – đoạn dài nhất được đặt chỗ trước
   return [
-    // đoạn dài nhất được đặt chỗ trước
-    for (final s in longSegments(segs)..sort((a, b) => b.meters.compareTo(a.meters)))
-      MapLabel(s.mid, segmentText(s), LabelKind.seg),
     if (loop)
       MapLabel(pts.first, firstName(), LabelKind.loop)
     else ...[
       MapLabel(pts.first, firstName(), LabelKind.start),
       MapLabel(pts.last, lastName(), LabelKind.end),
     ],
+    for (final s in longSegments(segs)..sort((a, b) => b.meters.compareTo(a.meters)))
+      MapLabel(s.mid, segmentText(s), LabelKind.seg),
   ];
 }

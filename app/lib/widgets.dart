@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
-import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:latlong2/latlong.dart' show Distance, LatLng, LengthUnit;
 
 import 'places.dart' show MapLabel, LabelKind;
 
@@ -191,6 +191,111 @@ class Stat extends StatelessWidget {
 }
 
 /// Vẽ đường đi (không cần bản đồ) cho ảnh chia sẻ.
+/// Số mũi tên chiều đi: khoảng mỗi 2 km một cái, 1..6
+int arrowCount(double meters) => (meters / 2000).round().clamp(1, 6);
+
+/// Vẽ mũi tên nhỏ chỉ chiều đi trên đường (toạ độ màn hình), cách đều theo chiều dài
+/// [avoid]: chấm km / đầu / cuối – mũi tên không đè lên
+void paintArrows(Canvas canvas, List<Offset> pts, int n, double size, {List<Offset> avoid = const []}) {
+  if (pts.length < 2 || n < 1) return;
+  final cum = <double>[0];
+  for (var i = 1; i < pts.length; i++) {
+    cum.add(cum.last + (pts[i] - pts[i - 1]).distance);
+  }
+  final total = cum.last;
+  if (total < size * 6) return;
+  Offset at(double d) {
+    var j = 1;
+    while (j < cum.length - 1 && cum[j] < d) {
+      j++;
+    }
+    final span = cum[j] - cum[j - 1];
+    final t = span <= 0 ? 0.0 : ((d - cum[j - 1]) / span).clamp(0.0, 1.0);
+    return Offset.lerp(pts[j - 1], pts[j], t)!;
+  }
+
+  final fill = Paint()..color = Colors.white;
+  final edge = Paint()
+    ..color = const Color(0xCC000000)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = size * 0.18
+    ..strokeJoin = StrokeJoin.round;
+  // độ đổi hướng quanh vị trí d (độ): mũi tên tránh góc rẽ
+  double turnAt(double d) {
+    final a = at(max(0, d - size * 7)), m = at(d), b = at(min(total, d + size * 7));
+    final u = m - a, w = b - m;
+    if (u.distance == 0 || w.distance == 0) return 180;
+    var t = (atan2(w.dy, w.dx) - atan2(u.dy, u.dx)).abs() * 180 / pi;
+    return t > 180 ? 360 - t : t;
+  }
+
+  final bin = total / n;
+  for (var i = 0; i < n; i++) {
+    final c = (i + 0.5) * bin;
+    // dời ra khúc thẳng gần nhất trong ô của mình, không đè chấm
+    bool clear(double x) => avoid.every((q) => (q - at(x)).distance > size * 3);
+    double? d;
+    var best = double.infinity;
+    for (final f in const [0.0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3]) {
+      final x = c + f * bin;
+      if (x <= 0 || x >= total || !clear(x)) continue;
+      final t = turnAt(x);
+      if (t < best) (d, best) = (x, t);
+      if (best < 15) break;
+    }
+    if (d == null) continue;
+    final p = at(d), a = at(max(0, d - size * 1.5)), b = at(min(total, d + size * 1.5));
+    final dir = b - a;
+    if (dir.distance == 0) continue;
+    final u = dir / dir.distance, v = Offset(-u.dy, u.dx);
+    // mũi tên hình chữ V đặc ">": đầu nhọn theo chiều đi
+    final tip = p + u * size * 0.8;
+    final path = Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..lineTo((p - u * size * 0.6 + v * size * 0.75).dx, (p - u * size * 0.6 + v * size * 0.75).dy)
+      ..lineTo((p - u * size * 0.25).dx, (p - u * size * 0.25).dy)
+      ..lineTo((p - u * size * 0.6 - v * size * 0.75).dx, (p - u * size * 0.6 - v * size * 0.75).dy)
+      ..close();
+    canvas.drawPath(path, edge);
+    canvas.drawPath(path, fill);
+  }
+}
+
+/// Lớp mũi tên chiều đi trong FlutterMap
+class RouteArrowLayer extends StatelessWidget {
+  final List<LatLng> pts;
+  final double meters, size;
+  final List<LatLng> avoid;
+  const RouteArrowLayer(this.pts,
+      {required this.meters, required this.size, this.avoid = const [], super.key});
+  @override
+  Widget build(BuildContext context) {
+    final cam = MapCamera.of(context);
+    final step = pts.length > 1500 ? pts.length / 1500 : 1.0;
+    final scr = [
+      for (var k = 0.0; k < pts.length; k += step) cam.latLngToScreenOffset(pts[k.floor()]),
+      if (pts.isNotEmpty) cam.latLngToScreenOffset(pts.last),
+    ];
+    return IgnorePointer(
+        child: CustomPaint(
+            painter: _ArrowPainter(
+                scr, arrowCount(meters), size, [for (final a in avoid) cam.latLngToScreenOffset(a)]),
+            size: Size.infinite));
+  }
+}
+
+class _ArrowPainter extends CustomPainter {
+  final List<Offset> pts;
+  final int n;
+  final double size;
+  final List<Offset> avoid;
+  _ArrowPainter(this.pts, this.n, this.size, this.avoid);
+  @override
+  void paint(Canvas canvas, Size s) => paintArrows(canvas, pts, n, size, avoid: avoid);
+  @override
+  bool shouldRepaint(covariant _ArrowPainter o) => o.pts != pts;
+}
+
 class RoutePainter extends CustomPainter {
   final List<LatLng> pts;
   final List<MapLabel> labels;
@@ -230,6 +335,17 @@ class RoutePainter extends CustomPainter {
           ..strokeWidth = 5
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round);
+    var meters = 0.0;
+    for (var i = 1; i < pts.length; i++) {
+      meters += const Distance().as(LengthUnit.Meter, pts[i - 1], pts[i]);
+    }
+    final proj = [for (var i = 0; i < pts.length; i++) at(i)];
+    paintArrows(canvas, proj, arrowCount(meters), 4.5, avoid: [
+      proj.first,
+      proj.last,
+      for (final l in labels)
+        Offset(ox + (l.pos.longitude * cos(lat0) - minX) * scale, oy + (-l.pos.latitude - minY) * scale),
+    ]);
     canvas.drawCircle(at(0), 8, Paint()..color = kStart);
     canvas.drawCircle(at(pts.length - 1), 8, Paint()..color = kDanger);
 
@@ -375,6 +491,7 @@ void paintLeaders(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
     ..strokeCap = StrokeCap.round;
   for (final p in placed) {
     final b = p.box;
+    if (b.isEmpty) continue;
     final near = Offset(p.point.dx.clamp(b.left, b.right).toDouble(), p.point.dy.clamp(b.top, b.bottom).toDouble());
     if ((near - p.point).distance <= size.gap * 1.6) continue;
     canvas.drawLine(p.point, near, dark);
@@ -387,12 +504,14 @@ void paintLabels(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
   if (!size.boxed) paintLeaders(canvas, placed, size);
   for (final p in placed) {
     if (size.boxed && p.label.kind != LabelKind.mid && p.label.kind != LabelKind.poi) continue;
-    final r = size.dot / 2;
-    canvas.drawCircle(p.point, r + (size.boxed ? 1 : 0.8),
+    final ends = const [LabelKind.start, LabelKind.end, LabelKind.loop].contains(p.label.kind);
+    final r = size.dot / 2 * (!size.boxed && ends ? 1.5 : 1);
+    canvas.drawCircle(p.point, r + (size.boxed ? 1 : size.dot * 0.12),
         Paint()..color = size.boxed ? Colors.black54 : Colors.white);
     canvas.drawCircle(p.point, r, Paint()..color = size.boxed ? Colors.white : dotColor(p.label.kind));
   }
   for (final p in placed) {
+    if (p.box.isEmpty) continue; // chỉ có chấm (không còn chỗ cho chữ)
     final (px, py) = padFor(p.label, size);
     final at = p.box.topLeft + Offset(px, py);
     if (p.label.kind == LabelKind.seg) {
@@ -503,16 +622,58 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
     // Km đoạn: chật quá thì thử bản gọn chỉ có số km ("2,2 km")
     final cut = full.lastIndexOf(' · ');
     final tries = [full, if (seg && route.isNotEmpty && cut > 0) full.substring(cut + 3)];
-    for (final text in tries) {
-      if (_placeOne(l, text, pt, seg, area, size, route, out, onRoute)) break;
+    // Lượt 1: đường kẻ nối không được cắt cung đường; không được thì lượt 2 cho phép
+    var ok = false;
+    for (final strict in route.isEmpty ? const [false] : const [true, false]) {
+      for (final text in tries) {
+        if (_placeOne(l, text, pt, seg, area, size, route, out, onRoute, strict)) {
+          ok = true;
+          break;
+        }
+      }
+      if (ok) break;
+    }
+    // Điểm xuất phát / về đích: hết chỗ ghi tên thì vẫn giữ chấm màu
+    final ends = const [LabelKind.start, LabelKind.end, LabelKind.loop].contains(l.kind);
+    if (!ok && ends && !size.boxed) {
+      out.add(PlacedLabel(l, pt, Rect.fromCenter(center: pt, width: 0, height: 0),
+          TextPainter(textDirection: TextDirection.ltr)..layout()));
     }
   }
   return out;
 }
 
+/// Đường kẻ nối (từ chấm tới cạnh gần nhất của nhãn) có cắt cung đường không
+/// (bỏ qua khúc sát chấm – chấm nằm ngay trên đường)
+bool leaderCrosses(Offset pt, Rect box, List<Offset> route, double skip) {
+  final near = Offset(pt.dx.clamp(box.left, box.right).toDouble(), pt.dy.clamp(box.top, box.bottom).toDouble());
+  final len = (near - pt).distance;
+  if (len <= skip) return false;
+  final a = pt + (near - pt) * (skip / len);
+  double cross(Offset o, Offset p, Offset q) => (p.dx - o.dx) * (q.dy - o.dy) - (p.dy - o.dy) * (q.dx - o.dx);
+  double distTo(Offset p, Offset c, Offset d) {
+    final cd = d - c;
+    final l2 = cd.dx * cd.dx + cd.dy * cd.dy;
+    final t = l2 == 0 ? 0.0 : (((p - c).dx * cd.dx + (p - c).dy * cd.dy) / l2).clamp(0.0, 1.0);
+    return (p - (c + cd * t)).distance;
+  }
+
+  // các điểm dọc đường kẻ: không được nằm sát / trùng lên cung đường
+  final samples = [for (var s = 0.25; s <= 1.0; s += 0.25) Offset.lerp(a, near, s)!];
+  for (var i = 1; i < route.length; i++) {
+    final c = route[i - 1], d = route[i];
+    final d1 = cross(c, d, a), d2 = cross(c, d, near), d3 = cross(a, near, c), d4 = cross(a, near, d);
+    if ((d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0)) return true;
+    if (samples.any((p) => distTo(p, c, d) < skip * 0.5)) return true;
+  }
+  return false;
+}
+
 bool _placeOne(MapLabel l, String text, Offset pt, bool seg, Rect area, LabelSize size,
-    List<Offset> route, List<PlacedLabel> out, bool Function(Rect) onRoute) {
+    List<Offset> route, List<PlacedLabel> out, bool Function(Rect) onRoute, bool strict) {
   {
+    final far = seg ||
+        (!size.boxed && const [LabelKind.start, LabelKind.end, LabelKind.loop].contains(l.kind));
     final tp = TextPainter(
       text: seg ? segSpan(text, size) : TextSpan(text: text, style: size.style.copyWith(fontSize: fontFor(l, size))),
       textDirection: TextDirection.ltr,
@@ -529,7 +690,7 @@ bool _placeOne(MapLabel l, String text, Offset pt, bool seg, Rect area, LabelSiz
       // Km đoạn đường nằm NGOÀI cung đường: thử 8 hướng, xa dần (đường kẻ nối về chấm)
       for (final k in route.isEmpty
           ? const [1.0]
-          : seg
+          : far
               ? const [1.5, 3.0, 5.0, 8.0, 12.0, 17.0, 24.0, 32.0]
               : const [1.0, 2.5, 4.5]) ...[
         Offset(left, pt.dy - h - g * k),
@@ -551,6 +712,7 @@ bool _placeOne(MapLabel l, String text, Offset pt, bool seg, Rect area, LabelSiz
       if (box.left < area.left || box.right > area.right) continue;
       if (out.any((o) => o.box.inflate(size.boxed ? 3 : 2).overlaps(box))) continue;
       if (route.isNotEmpty && onRoute(box)) continue;
+      if (strict && leaderCrosses(pt, box, route, size.font * 1.2)) continue;
       // né cả chấm xuất phát / về đích (ảnh nền tối vẽ chấm to)
       if (route.isNotEmpty &&
           [route.first, route.last].any((e) => box.inflate(size.dot * 1.8).contains(e))) {

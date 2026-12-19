@@ -76,9 +76,9 @@ void main() {
         id: 'z', mode: VehicleMode.bike, start: pts.first.time, distanceM: 8500, maxKmh: 30,
         elevGain: 0, kcal: 200, movingSec: 1800, elapsedSec: 1800, points: pts, places: marks);
     final l = shareLabels(r);
-    expect(l.map((e) => e.kind), [LabelKind.seg, LabelKind.seg, LabelKind.start, LabelKind.end]);
-    expect(l[2].text, 'Nguyễn Tất Thành');
-    expect(l[3].text, 'Y Jút');
+    expect(l.map((e) => e.kind), [LabelKind.start, LabelKind.end, LabelKind.seg, LabelKind.seg]);
+    expect(l[0].text, 'Nguyễn Tất Thành');
+    expect(l[1].text, 'Y Jút');
   });
 
   test('ngược gió: gió Đông thổi tới, đi về phía Đông 7,5/8,5 km', () {

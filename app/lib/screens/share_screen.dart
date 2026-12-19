@@ -852,6 +852,11 @@ class _MapCard extends StatelessWidget {
                   Polyline(points: pts, strokeWidth: 6 * k, color: Colors.black54),
                   Polyline(points: pts, strokeWidth: 4 * k, color: const Color(0xFFFF6B00)),
                 ]),
+                // mũi tên chiều đi (dưới nhãn)
+                RouteArrowLayer(pts,
+                    meters: r.distanceM,
+                    size: 4.5 * k,
+                    avoid: [pts.first, pts.last, for (final l in labels) l.pos]),
                 MapLabelLayer(labels,
                     size: LabelSize.hd,
                     avoid: pts,
