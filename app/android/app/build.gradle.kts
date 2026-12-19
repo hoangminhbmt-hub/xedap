@@ -17,12 +17,14 @@ val storeFilePath = keyProp("storeFile", "XEDAP_KEYSTORE")
 
 android {
     namespace = "vn.xedap.guard"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = maxOf(37, flutter.compileSdkVersion)   // gói thông báo cần SDK 37 để biên dịch
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // gói thông báo (nhắc dự báo tối hôm trước) cần desugaring
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -60,6 +62,7 @@ kotlin {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {

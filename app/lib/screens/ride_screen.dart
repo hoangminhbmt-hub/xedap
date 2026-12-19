@@ -14,6 +14,7 @@ import '../storage.dart';
 import '../tracker.dart';
 import '../voice.dart';
 import '../widgets.dart';
+import 'forecast_screen.dart';
 import 'maintenance_screen.dart';
 import 'share_screen.dart';
 import 'summary_screen.dart';
@@ -303,6 +304,17 @@ class _RideScreenState extends State<RideScreen> {
                                 '🔧 Đến hạn: ${Maintenance.i.dueItems(s.mode).first.name.toLowerCase()}'
                                 '${Maintenance.i.dueItems(s.mode).length > 1 ? ' +${Maintenance.i.dueItems(s.mode).length - 1}' : ''}',
                               ),
+                            ),
+                          ],
+                          if (!t.active) ...[
+                            const SizedBox(height: 6),
+                            GestureDetector(
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const ForecastScreen(),
+                                ),
+                              ),
+                              child: const _Badge('🌤 Dự báo đạp xe  ›'),
                             ),
                           ],
                         ],

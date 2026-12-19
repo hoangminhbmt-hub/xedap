@@ -30,6 +30,9 @@ class AppSettings extends ChangeNotifier {
 
   // Đọc địa danh khi sang địa bàn mới: 0 tắt, 1 chỉ tỉnh/thành, 2 cả phường/xã
   int placeVoiceBike = 2, placeVoiceMoto = 1;
+  // Dự báo đạp xe: giờ đạp quen (phút trong ngày) và nhắc tối hôm trước lúc 20:00
+  int rideFrom = 270, rideTo = 420;
+  bool fcNotify = true;
   int get placeVoice => mode == VehicleMode.bike ? placeVoiceBike : placeVoiceMoto;
   set placeVoice(int v) => mode == VehicleMode.bike ? placeVoiceBike = v : placeVoiceMoto = v;
 
@@ -64,6 +67,9 @@ class AppSettings extends ChangeNotifier {
       autoCall = p.getBool('autoCall') ?? autoCall;
       placeVoiceBike = p.getInt('placeVoiceBike') ?? placeVoiceBike;
       placeVoiceMoto = p.getInt('placeVoiceMoto') ?? placeVoiceMoto;
+      rideFrom = p.getInt('rideFrom') ?? rideFrom;
+      rideTo = p.getInt('rideTo') ?? rideTo;
+      fcNotify = p.getBool('fcNotify') ?? fcNotify;
     } catch (_) {}
   }
 
@@ -90,6 +96,9 @@ class AppSettings extends ChangeNotifier {
       p.setBool('autoCall', autoCall);
       p.setInt('placeVoiceBike', placeVoiceBike);
       p.setInt('placeVoiceMoto', placeVoiceMoto);
+      p.setInt('rideFrom', rideFrom);
+      p.setInt('rideTo', rideTo);
+      p.setBool('fcNotify', fcNotify);
     }
     notifyListeners();
   }

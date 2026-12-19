@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'forecast_reminder.dart';
 import 'guard.dart';
 import 'maintenance.dart';
 import 'power.dart';
@@ -20,6 +21,7 @@ Future<void> main() async {
   await Maintenance.i.load();
   Maintenance.i.flushZalo(); // tin Zalo còn tồn từ lúc mất sóng
   Voice.init();
+  initForecastReminder(); // hẹn nhắc dự báo 20:00 (không chờ)
   runApp(const HanhTrinhApp());
 }
 

@@ -113,6 +113,9 @@ double headwindShare(List<LatLng> pts, int windFromDeg) {
 String _date(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// GET JSON (Open-Meteo...): lỗi mạng / mã lỗi -> null
+Future<Map<String, dynamic>?> getJson(Uri uri) => _get(uri);
+
 Future<Map<String, dynamic>?> _get(Uri uri) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {

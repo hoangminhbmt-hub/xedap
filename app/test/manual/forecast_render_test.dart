@@ -1,0 +1,58 @@
+@Tags(['network'])
+library;
+
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hanh_trinh/forecast.dart';
+import 'package:hanh_trinh/screens/forecast_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> _font(String family, List<String> files) async {
+  final l = FontLoader(family);
+  for (final f in files) {
+    l.addFont(Future.value(ByteData.sublistView(File('C:/dev/flutter/bin/cache/artifacts/material_fonts/$f').readAsBytesSync())));
+  }
+  await l.load();
+}
+
+/// Dựng màn Dự báo đạp xe (dữ liệu thật Buôn Ma Thuột) ra PNG. OUT, SCALE, SHEET=day|long
+void main() {
+  testWidgets('dựng màn dự báo ra PNG (thủ công)', (t) async {
+    HttpOverrides.global = null;
+    SharedPreferences.setMockInitialValues({});
+    await t.runAsync(() async {
+      await _font('Roboto', ['roboto-regular.ttf', 'roboto-bold.ttf', 'roboto-black.ttf']);
+      await _font('MaterialIcons', ['materialicons-regular.otf']);
+      await loadForecast(12.68, 108.04, useCache: false);
+    });
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 3;
+    t.platformDispatcher.textScaleFactorTestValue = double.parse(Platform.environment['SCALE'] ?? '1');
+    await t.pumpWidget(RepaintBoundary(
+        key: const ValueKey('screen'),
+        child: MaterialApp(
+            theme: ThemeData.dark().copyWith(textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')),
+            home: const ForecastScreen())));
+    for (var k = 0; k < 6; k++) {
+      await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    final sheet = Platform.environment['SHEET'];
+    if (sheet == 'day') await t.tap(find.text('T2 21/12'));
+    if (sheet == 'long') await t.tap(find.text('16 ngày'));
+    for (var k = 0; k < 10; k++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await t.runAsync(() async {
+      final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('screen')));
+      final img = await b.toImage(pixelRatio: 1.2);
+      final png = await img.toByteData(format: ui.ImageByteFormat.png);
+      File(Platform.environment['OUT'] ?? 'fc.png').writeAsBytesSync(png!.buffer.asUint8List());
+    });
+  }, timeout: const Timeout(Duration(minutes: 2)));
+}
