@@ -306,7 +306,6 @@ class _RideScreenState extends State<RideScreen> {
                               ),
                             ),
                           ],
-
                         ],
                       ),
                     ),
@@ -435,40 +434,61 @@ class _RideScreenState extends State<RideScreen> {
                   style: TextStyle(fontSize: 18, color: Colors.white60),
                 ),
               ),
-              const Spacer(),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    fmtKm(t.distance),
-                    style: const TextStyle(
-                      fontSize: 34,
-                      fontWeight: FontWeight.w800,
+              const SizedBox(width: 8),
+              // chữ rất to: số km tự thu nhỏ, không tràn
+              Expanded(
+                child: Align(
+                  alignment: Alignment.bottomRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.bottomRight,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          fmtKm(t.distance),
+                          style: const TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const Text(
+                          'km',
+                          style: TextStyle(color: Colors.white60),
+                        ),
+                      ],
                     ),
                   ),
-                  const Text('km', style: TextStyle(color: Colors.white60)),
-                ],
+                ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          GridView.count(
-            crossAxisCount: 3,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            childAspectRatio: 2.2,
+          // 2 hàng × 3 ô, cao theo cỡ chữ (lưới cố định tỉ lệ làm chữ to đè lên nhau)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Stat('Thời gian', fmtDur(t.movingSec)),
-              Stat('Trung bình', fmtNum(t.avgKmh), 'km/h'),
-              Stat('Tối đa', fmtNum(t.maxKmh), 'km/h'),
-              Stat('Leo dốc', '${t.elevGain.round()}', 'm'),
-              s.mode == VehicleMode.bike
-                  ? Stat('Calo', '${t.kcal.round()}', 'kcal')
-                  : Stat('Tổng thời gian', fmtDur(t.elapsedSec)),
-              Stat(
-                'Giới hạn',
-                s.speedAlert ? '${s.limit.round()}' : 'Tắt',
-                s.speedAlert ? 'km/h' : '',
+              Expanded(child: Stat('Thời gian', fmtDur(t.movingSec))),
+              Expanded(child: Stat('Trung bình', fmtNum(t.avgKmh), 'km/h')),
+              Expanded(child: Stat('Tối đa', fmtNum(t.maxKmh), 'km/h')),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Stat('Leo dốc', '${t.elevGain.round()}', 'm')),
+              Expanded(
+                child: s.mode == VehicleMode.bike
+                    ? Stat('Calo', '${t.kcal.round()}', 'kcal')
+                    : Stat('Tổng thời gian', fmtDur(t.elapsedSec)),
+              ),
+              Expanded(
+                child: Stat(
+                  'Giới hạn',
+                  s.speedAlert ? '${s.limit.round()}' : 'Tắt',
+                  s.speedAlert ? 'km/h' : '',
+                ),
               ),
             ],
           ),
@@ -509,7 +529,16 @@ class _RideScreenState extends State<RideScreen> {
                   style: FilledButton.styleFrom(minimumSize: big),
                   onPressed: _start,
                   icon: const Icon(Icons.play_arrow_rounded, size: 32),
-                  label: const Text('BẮT ĐẦU', style: txt),
+                  // luôn một dòng: chữ to quá thì tự thu nhỏ cho vừa nút
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'BẮT ĐẦU',
+                      style: txt,
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
