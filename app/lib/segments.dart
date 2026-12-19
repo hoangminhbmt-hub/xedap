@@ -10,7 +10,7 @@ import 'places.dart';
 class Segment {
   final String name;
   final double startM, endM;
-  final LatLng mid; // điểm giữa đoạn (theo quãng đường) – chỗ đặt nhãn
+  final LatLng mid; // giữa khúc thẳng dài nhất của đoạn – chỗ đặt chấm / nhãn
   const Segment(this.name, this.startM, this.endM, this.mid);
   double get meters => endM - startM;
 }
@@ -45,6 +45,37 @@ double _turnAt(List<LatLng> pts, List<double> cum, int i, {double span = 40}) {
   if (a >= i || b <= i) return 0;
   var d = (dist.bearing(pts[a], pts[i]) - dist.bearing(pts[i], pts[b])).abs() % 360;
   return d > 180 ? 360 - d : d;
+}
+
+/// Chỗ đặt chấm km: giữa khúc thẳng dài nhất trong đoạn [s, e] (cắt ở chỗ rẽ ≥ 35°).
+/// Đoạn ngoằn ngoèo (khúc dài nhất < 1/3 đoạn) thì lấy điểm nửa quãng đường.
+LatLng straightMid(List<LatLng> pts, List<double> cum, double s, double e) {
+  final i0 = _indexAt(cum, s), i1 = _indexAt(cum, e);
+  var runStart = cum[i0], bestA = s, bestB = s;
+  var inTurn = false;
+  for (var i = i0; i <= i1; i++) {
+    final turn = i > i0 && i < i1 && _turnAt(pts, cum, i) >= 35;
+    if (turn && !inTurn) {
+      if (cum[i] - runStart > bestB - bestA) (bestA, bestB) = (runStart, cum[i]);
+    }
+    if (!turn && inTurn) runStart = cum[i];
+    inTurn = turn;
+  }
+  final end = min(cum[i1], e);
+  if (!inTurn && end - runStart > bestB - bestA) (bestA, bestB) = (runStart, end);
+  final at = bestB - bestA >= (e - s) / 3 ? (bestA + bestB) / 2 : (s + e) / 2;
+  return pointAt(pts, cum, at);
+}
+
+/// Điểm trên lộ trình tại quãng [m] mét (nội suy giữa hai điểm GPS – điểm thưa vẫn đúng chỗ)
+LatLng pointAt(List<LatLng> pts, List<double> cum, double m) {
+  final j = _indexAt(cum, m);
+  if (j == 0) return pts.first;
+  final span = cum[j] - cum[j - 1];
+  if (span <= 0) return pts[j];
+  final t = ((m - cum[j - 1]) / span).clamp(0.0, 1.0);
+  final a = pts[j - 1], b = pts[j];
+  return LatLng(a.latitude + (b.latitude - a.latitude) * t, a.longitude + (b.longitude - a.longitude) * t);
 }
 
 /// Chia lộ trình thành các đoạn theo tên đường đã tra ([marks]: mốc nơi đổi đường/phường).
@@ -95,7 +126,7 @@ List<Segment> routeSegments(List<LatLng> pts, List<PlaceMark> marks) {
   return [
     for (var k = 0; k < raw.length; k++)
       if (bounds[k + 1] > bounds[k])
-        Segment(raw[k].$1, bounds[k], bounds[k + 1], pts[_indexAt(cum, (bounds[k] + bounds[k + 1]) / 2)]),
+        Segment(raw[k].$1, bounds[k], bounds[k + 1], straightMid(pts, cum, bounds[k], bounds[k + 1])),
   ];
 }
 

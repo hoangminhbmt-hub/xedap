@@ -110,5 +110,19 @@ void main() {
     expect(streetsSparse([for (var k = 0.0; k <= 3.0; k += 0.4) m(k, 'Y Jút')], 3.2), isFalse);
     expect(streetsSparse([m(0, ''), m(1, '')], 2), isTrue);
   });
+
+  test('chấm km nằm giữa khúc thẳng dài nhất, không rơi vào góc rẽ', () {
+    // hình chữ L: Đông 1,2 km rồi rẽ Bắc 0,6 km (cùng một tên đường)
+    final pts = <LatLng>[
+      for (var m = 0.0; m <= 1200; m += 20) LatLng(12.68, 108.03 + m / 108900),
+      for (var m = 20.0; m <= 600; m += 20) LatLng(12.68 + m / 110600, 108.03 + 1200 / 108900),
+    ];
+    final cum = cumulative(pts);
+    final p = straightMid(pts, cum, 0, cum.last);
+    // giữa khúc Đông (~600 m), không phải nửa quãng (900 m) hay góc rẽ (1200 m)
+    expect(p.latitude, closeTo(12.68, 1e-6));
+    final xM = (p.longitude - 108.03) * 108900;
+    expect(xM, closeTo(600, 60));
+  });
 }
 
