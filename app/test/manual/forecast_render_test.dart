@@ -46,9 +46,16 @@ void main() {
     final sheet = Platform.environment['SHEET'];
     if (sheet == 'day') await t.tap(find.text('T2 21/12'));
     if (sheet == 'long') await t.tap(find.text('16 ngày'));
-    if (sheet == 'plan' || sheet == 'plan2') {
+    if (sheet == 'plan' || sheet == 'plan2' || sheet == 'plan3') {
       await t.tap(find.byIcon(Icons.edit_calendar));
       for (var k = 0; k < 6; k++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+    if (sheet == 'plan3') {
+      // lịch hằng ngày: cuộn xuống bước 3
+      await t.drag(find.text('1. Ngày đạp'), const Offset(0, -900));
+      for (var k = 0; k < 4; k++) {
         await t.pump(const Duration(milliseconds: 100));
       }
     }

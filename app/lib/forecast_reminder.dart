@@ -13,7 +13,7 @@ const _task = 'du_bao_toi';
 const _channel = AndroidNotificationDetails(
   'du_bao',
   'Dự báo đạp xe',
-  channelDescription: 'Nhắc giờ đạp xe đẹp trời vào tối hôm trước',
+  channelDescription: 'Nhắc thời tiết trước giờ đạp xe',
   importance: Importance.defaultImportance,
   priority: Priority.defaultPriority,
   styleInformation: BigTextStyleInformation(''),

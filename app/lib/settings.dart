@@ -32,12 +32,12 @@ class AppSettings extends ChangeNotifier {
 
   // Đọc địa danh khi sang địa bàn mới: 0 tắt, 1 chỉ tỉnh/thành, 2 cả phường/xã
   int placeVoiceBike = 2, placeVoiceMoto = 1;
-  // Dự báo đạp xe: giờ đạp quen (phút trong ngày) và nhắc tối hôm trước lúc 20:00
+  // Dự báo đạp xe: giờ đạp quen (phút trong ngày) và giờ nhắc (mặc định 20:00 hôm trước)
   int rideFrom = 270, rideTo = 420;
   bool fcNotify = true;
   int fcAt = 1200; // giờ nhắc (phút trong ngày)
   // Lịch đạp: planDate = ngày hẹn đạp ("2026-12-21"), null = hằng ngày.
-  // Hằng ngày: fcPrevDay = nhắc tối hôm trước (false = sáng cùng ngày, trước giờ đạp).
+  // Hằng ngày: fcPrevDay = nhắc hôm trước, giờ nào cũng được (false = cùng ngày, trước giờ đạp).
   // Có hẹn: remindDate = ngày nhắc (từ hôm nay tới ngày đạp).
   String? planDate, remindDate;
   bool fcPrevDay = true;

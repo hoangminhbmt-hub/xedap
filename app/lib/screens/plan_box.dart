@@ -109,12 +109,12 @@ class PlanBox extends StatelessWidget {
   );
 }
 
-/// "Tối hôm trước · 20:00", "T7 20/12 · 20:00", "Tắt"
+/// "Hôm trước · 20:00", "T7 20/12 · 20:00", "Tắt"
 String remindText(AppSettings s) {
   if (!s.fcNotify) return 'Tắt';
   final rd = parseDay(s.remindDate);
   final when = s.planDate == null
-      ? (s.fcPrevDay ? 'Tối hôm trước' : 'Sáng cùng ngày')
+      ? (s.fcPrevDay ? 'Hôm trước' : 'Cùng ngày')
       : rd == null
       ? '?'
       : dayShort(rd);
@@ -185,11 +185,8 @@ class _PlanSheetState extends State<_PlanSheet> {
     planDate = key;
     if (key == null) {
       remindDate = null;
-      if (at < 720) {
-        prevDay = false; // giờ nhắc sáng sớm -> sáng cùng ngày
-      } else {
-        prevDay = true;
-      }
+      // giờ nhắc trước giờ đạp -> nhắc cùng ngày được; không thì nhắc hôm trước
+      prevDay = at >= from;
       return;
     }
     final pd = DateTime.parse(key);
@@ -199,8 +196,7 @@ class _PlanSheetState extends State<_PlanSheet> {
       remindDate = key;
       at = (from - 45).clamp(0, 1439);
     } else {
-      remindDate = dayKey(before);
-      if (at < 720) at = 1200;
+      remindDate = dayKey(before); // nhắc hôm trước: giờ nào cũng được
     }
   });
 
@@ -231,11 +227,9 @@ class _PlanSheetState extends State<_PlanSheet> {
     }
     if (!notify) return null;
     if (pd == null) {
-      if (prevDay && at < 720) {
-        return 'Nhắc tối hôm trước: chọn giờ từ 12:00 đến 23:59.';
-      }
+      // hôm trước: giờ nào cũng trước giờ đạp; cùng ngày: phải trước giờ đạp
       if (!prevDay && at >= from) {
-        return 'Nhắc sáng cùng ngày phải trước giờ đạp ${fmtMin(from)}.';
+        return 'Nhắc cùng ngày thì giờ nhắc phải trước giờ đạp ${fmtMin(from)}.';
       }
       return null;
     }
@@ -257,8 +251,8 @@ class _PlanSheetState extends State<_PlanSheet> {
     final pd = parseDay(planDate);
     if (pd == null) {
       return prevDay
-          ? 'Mỗi tối lúc ${fmtMin(at)} sẽ báo thời tiết buổi đạp $ride của NGÀY HÔM SAU.'
-          : 'Mỗi sáng lúc ${fmtMin(at)} sẽ báo thời tiết buổi đạp $ride của CHÍNH NGÀY ĐÓ.';
+          ? 'Lúc ${fmtMin(at)} hôm trước sẽ báo thời tiết buổi đạp $ride (ngày hôm sau).'
+          : 'Lúc ${fmtMin(at)} sẽ báo thời tiết buổi đạp $ride cùng ngày.';
     }
     final rd = parseDay(remindDate);
     if (rd == null) return '';
@@ -458,15 +452,14 @@ class _PlanSheetState extends State<_PlanSheet> {
                       runSpacing: 8,
                       children: [
                         if (pd == null) ...[
-                          _chip('🌙 Tối hôm trước', notify && prevDay, () {
+                          _chip('Hôm trước', notify && prevDay, () {
                             setState(() {
                               _err = null;
                               notify = true;
                               prevDay = true;
-                              if (at < 720) at = 1200;
                             });
                           }),
-                          _chip('☀ Sáng cùng ngày', notify && !prevDay, () {
+                          _chip('Cùng ngày', notify && !prevDay, () {
                             setState(() {
                               _err = null;
                               notify = true;
@@ -483,10 +476,9 @@ class _PlanSheetState extends State<_PlanSheet> {
                                 _err = null;
                                 notify = true;
                                 remindDate = dayKey(d);
+                                // nhắc đúng ngày đạp: phải trước giờ đạp
                                 if (d == pd && at >= from) {
                                   at = (from - 45).clamp(0, 1439);
-                                } else if (d != pd && at < 720) {
-                                  at = 1200;
                                 }
                               }),
                             ),
