@@ -95,7 +95,8 @@ class Tracker extends ChangeNotifier {
     _geoBusy = true;
     _geoAt = now;
     _geoPos = c;
-    final r = await Geo.lookup(c.latitude, c.longitude);
+    // cần tên đường để chia đoạn: điện thoại không trả thì hỏi thêm Photon
+    final r = await Geo.lookup(c.latitude, c.longitude, needStreet: true);
     _geoBusy = false;
     if (r == null) return;
     place = r;

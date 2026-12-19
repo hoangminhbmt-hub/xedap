@@ -58,6 +58,18 @@ String shortStreet(String s) {
   return s;
 }
 
+/// Tên đường thưa: có quãng > [gapKm] không biết đang trên đường nào (kể cả đầu / cuối chuyến)
+bool streetsSparse(List<PlaceMark> marks, double totalKm, {double gapKm = 0.7}) {
+  final ks = [for (final m in marks) if (m.street.isNotEmpty) m.km]..sort();
+  if (ks.isEmpty) return totalKm > gapKm;
+  var prev = 0.0;
+  for (final k in [...ks, totalKm]) {
+    if (k - prev > gapKm) return true;
+    prev = k;
+  }
+  return false;
+}
+
 /// Các đường đã đi, theo thứ tự, không lặp liền nhau
 List<String> streetsOf(List<PlaceMark> marks) {
   final out = <String>[];
@@ -250,7 +262,7 @@ List<MapLabel> mapLabels(List<PlaceMark> marks, List<LatLng> route, {int max = 6
 /// Kết quả gộp với [known], xếp theo km.
 Future<List<PlaceMark>> lookupRoute(List<TrackPoint> pts,
     {List<PlaceMark> known = const [],
-    int maxLookups = 30,
+    int maxLookups = 50,
     void Function(int done, int total)? progress,
     bool Function()? alive}) async {
   if (pts.isEmpty) return [...known];

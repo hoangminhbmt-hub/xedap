@@ -372,7 +372,12 @@ double fontFor(MapLabel l, LabelSize size) => l.kind == LabelKind.seg
 TextSpan segSpan(String text, LabelSize size) {
   final style = size.style.copyWith(fontSize: size.font * size.segScale, fontWeight: FontWeight.w600);
   final cut = text.lastIndexOf(' · ');
-  if (cut < 0) return TextSpan(text: text, style: style);
+  // bản gọn (chỉ số km): cả nhãn màu cam
+  if (cut < 0) {
+    return TextSpan(
+        text: text,
+        style: style.copyWith(color: const Color(0xFFFFB74D), fontWeight: FontWeight.w900));
+  }
   return TextSpan(style: style, children: [
     TextSpan(text: text.substring(0, cut + 3)),
     TextSpan(
@@ -430,11 +435,24 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
   }
 
   for (final l in labels) {
-    final text = labelTextFor(l, size);
-    if (text.isEmpty) continue;
+    final full = labelTextFor(l, size);
+    if (full.isEmpty) continue;
     final pt = project(l.pos);
     if (!area.contains(pt)) continue; // ngoài khung: khỏi đo chữ (đỡ nặng khi kéo bản đồ)
     final seg = l.kind == LabelKind.seg;
+    // Km đoạn: chật quá thì thử bản gọn chỉ có số km ("2,2 km")
+    final cut = full.lastIndexOf(' · ');
+    final tries = [full, if (seg && route.isNotEmpty && cut > 0) full.substring(cut + 3)];
+    for (final text in tries) {
+      if (_placeOne(l, text, pt, seg, area, size, route, out, onRoute)) break;
+    }
+  }
+  return out;
+}
+
+bool _placeOne(MapLabel l, String text, Offset pt, bool seg, Rect area, LabelSize size,
+    List<Offset> route, List<PlacedLabel> out, bool Function(Rect) onRoute) {
+  {
     final tp = TextPainter(
       text: seg ? segSpan(text, size) : TextSpan(text: text, style: size.style.copyWith(fontSize: fontFor(l, size))),
       textDirection: TextDirection.ltr,
@@ -452,7 +470,7 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
       for (final k in route.isEmpty
           ? const [1.0]
           : seg
-              ? const [1.5, 3.0, 5.0, 8.0, 12.0, 17.0]
+              ? const [1.5, 3.0, 5.0, 8.0, 12.0, 17.0, 24.0, 32.0]
               : const [1.0, 2.5, 4.5]) ...[
         Offset(left, pt.dy - h - g * k),
         Offset(left, pt.dy + g * k),
@@ -479,10 +497,10 @@ List<PlacedLabel> placeLabels(List<MapLabel> labels, Offset Function(LatLng) pro
         continue;
       }
       out.add(PlacedLabel(l, pt, box, tp));
-      break;
+      return true;
     }
   }
-  return out;
+  return false;
 }
 
 /// Lớp nhãn địa danh đặt trong FlutterMap, xếp chống đè theo vị trí thật trên màn hình.

@@ -206,7 +206,14 @@ class Enrich {
 
   static bool needed(Ride r) =>
       r.points.length > 10 &&
-      (r.pois == null || r.weather == null || streetsOf(r.places).length < 2 && !r.streetsTried);
+      (r.pois == null || r.weather == null || _needStreets(r));
+
+  /// Thiếu tên đường, hoặc tên đường thưa (lúc đạp điện thoại không trả tên đường): tra bù 1 lần
+  static bool _needStreets(Ride r) =>
+      !r.streetsTried &&
+      (streetsOf(r.places).length < 2 || streetsSparse(r.places, r.distanceM / 1000));
+
+  static int _streetMarks(List<PlaceMark> l) => l.where((m) => m.street.isNotEmpty).length;
 
   /// Chạy một lần cho mỗi chuyến (gọi lại khi đang chạy thì dùng chung kết quả)
   static Future<Ride> run(Ride r, {void Function(String msg)? progress}) =>
@@ -226,7 +233,7 @@ class Enrich {
   static bool running(String id) => _running.containsKey(id);
 
   static Future<Ride> _run(Ride r, void Function(String)? progress) async {
-    final needStreets = streetsOf(r.places).length < 2 && !r.streetsTried;
+    final needStreets = _needStreets(r);
     final needPois = r.pois == null;
     // Thời tiết lúc đạp: chạy song song, lỗi mạng thì lần sau lấy lại
     final weatherF = r.weather == null ? fetchWeather(r) : Future<Weather?>.value(null);
@@ -263,7 +270,7 @@ class Enrich {
     var out = r;
     if (needStreets) {
       out = out.copyWith(
-          places: streetsOf(marks).length > streetsOf(r.places).length ? marks : null,
+          places: _streetMarks(marks) > _streetMarks(r.places) ? marks : null,
           streetsTried: true);
     }
     if (pois != null) out = out.copyWith(pois: pois);

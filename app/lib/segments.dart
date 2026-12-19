@@ -132,7 +132,9 @@ List<MapLabel> shareLabels(Ride r) {
   final loop = dist(pts.first, pts.last) < 300;
   // Km các đoạn dài đặt trước (ưu tiên khi xếp chống đè), rồi tới đầu / cuối
   return [
-    for (final s in longSegments(segs)) MapLabel(s.mid, segmentText(s), LabelKind.seg),
+    // đoạn dài nhất được đặt chỗ trước
+    for (final s in longSegments(segs)..sort((a, b) => b.meters.compareTo(a.meters)))
+      MapLabel(s.mid, segmentText(s), LabelKind.seg),
     if (loop)
       MapLabel(pts.first, firstName(), LabelKind.loop)
     else ...[

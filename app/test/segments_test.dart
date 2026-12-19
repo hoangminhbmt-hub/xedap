@@ -101,5 +101,14 @@ void main() {
     expect(back.weather!.aqi, 38);
     expect(back.weather!.windDir, 90);
   });
+
+  test('nhận ra tên đường thưa (quãng > 700 m không có tên)', () {
+    PlaceMark m(double km, String st) => PlaceMark('Tân Lập', 'Đắk Lắk', km, 0, 0, DateTime(2026), st);
+    // giống chuyến 19/12: 4 mốc cho 12,65 km
+    expect(streetsSparse([m(0, 'Phùng Chí Kiên'), m(0.3, 'Hoàng Diệu'), m(6.3, 'Trần Phú'), m(6.5, 'Phạm Hùng')], 12.65),
+        isTrue);
+    expect(streetsSparse([for (var k = 0.0; k <= 3.0; k += 0.4) m(k, 'Y Jút')], 3.2), isFalse);
+    expect(streetsSparse([m(0, ''), m(1, '')], 2), isTrue);
+  });
 }
 
