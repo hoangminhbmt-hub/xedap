@@ -81,22 +81,7 @@ Future<void> scheduleEveningReminder() async {
   final now = DateTime.now();
   final plan = _Plan.read(p, now);
   await _scheduleAlarms(p, plan, now);
-  // lần chạy nền tới: nhắc thường (sớm 2 phút) hoặc làm mới nội dung báo thức (sớm 60 phút)
-  DateTime? when;
-  void consider(DateTime? t) {
-    if (t != null &&
-        t.isAfter(now.add(const Duration(minutes: 1))) &&
-        (when == null || t.isBefore(when!))) {
-      when = t;
-    }
-  }
-
-  for (final r in plan.list) {
-    // bỏ qua lần vừa nhắc (đang trong khung tới hạn) để không chạy lặp
-    final t = r.nextTime(now.add(const Duration(minutes: 12)));
-    if (t == null) continue;
-    consider(t.subtract(Duration(minutes: r.alarm ? 60 : 2)));
-  }
+  final when = nextRunTime(plan.list, now);
   if (when == null) {
     await Workmanager().cancelByUniqueName(_task);
     return;
@@ -104,7 +89,7 @@ Future<void> scheduleEveningReminder() async {
   await Workmanager().registerOneOffTask(
     _task,
     _task,
-    initialDelay: when!.difference(now),
+    initialDelay: when.difference(now),
     existingWorkPolicy: ExistingWorkPolicy.replace,
     constraints: Constraints(networkType: NetworkType.connected),
   );

@@ -33,8 +33,14 @@ void main() {
 
   test('tới hạn: sớm 10 phút .. trễ 3 giờ, qua nửa đêm vẫn nhận', () {
     const r = Reminder(at: 23 * 60 + 50);
-    expect(r.dueAround(DateTime(2026, 12, 20, 0, 30)), DateTime(2026, 12, 19, 23, 50));
-    expect(r.dueAround(DateTime(2026, 12, 19, 23, 41)), DateTime(2026, 12, 19, 23, 50));
+    expect(
+      r.dueAround(DateTime(2026, 12, 20, 0, 30)),
+      DateTime(2026, 12, 19, 23, 50),
+    );
+    expect(
+      r.dueAround(DateTime(2026, 12, 19, 23, 41)),
+      DateTime(2026, 12, 19, 23, 50),
+    );
     expect(r.dueAround(DateTime(2026, 12, 19, 23, 30)), isNull);
     const d = Reminder(date: '2026-12-19', at: 600);
     expect(d.nextTime(now), isNull); // 10:00 hôm nay đã qua
@@ -42,11 +48,50 @@ void main() {
   });
 
   test('lưu / đọc', () {
-    final l = [const Reminder(at: 1200), const Reminder(date: '2026-12-27', at: 315, alarm: true)];
+    final l = [
+      const Reminder(at: 1200),
+      const Reminder(date: '2026-12-27', at: 315, alarm: true),
+    ];
     final back = Reminder.decode(Reminder.encode(l));
     expect(back[1].date, '2026-12-27');
     expect(back[1].alarm, isTrue);
     expect(reminderDay(back[0], now), 'Mỗi ngày');
-    expect(reminderDay(const Reminder(date: '2026-12-20', at: 0), now), 'Ngày mai');
+    expect(
+      reminderDay(const Reminder(date: '2026-12-20', at: 0), now),
+      'Ngày mai',
+    );
+  });
+
+  test('đặt nhắc 16:30 lúc 16:25 -> chạy 16:30 hôm nay (lỗi 1.10.7: bị dời sang mai)', () {
+    final at1625 = DateTime(2026, 12, 19, 16, 25);
+    expect(
+      nextRunTime([const Reminder(at: 990)], at1625),
+      DateTime(2026, 12, 19, 16, 30),
+    );
+    // chỉ còn 1 phút vẫn hẹn
+    expect(
+      nextRunTime([const Reminder(at: 986)], at1625),
+      DateTime(2026, 12, 19, 16, 26),
+    );
+    // chạy xong lúc 16:30 -> lần sau là 16:30 mai, không lặp
+    expect(
+      nextRunTime([const Reminder(at: 990)], DateTime(2026, 12, 19, 16, 30, 5)),
+      DateTime(2026, 12, 20, 16, 30),
+    );
+    // báo thức 4:00: chạy nền 3:00 để làm mới dự báo; chọn lần sớm nhất
+    expect(
+      nextRunTime([
+        const Reminder(at: 1200),
+        const Reminder(at: 240, alarm: true),
+      ], at1625),
+      DateTime(2026, 12, 19, 20),
+    );
+    expect(
+      nextRunTime([
+        const Reminder(at: 240, alarm: true),
+      ], DateTime(2026, 12, 20, 3, 30)),
+      DateTime(2026, 12, 21, 3),
+    );
+    expect(nextRunTime([], at1625), isNull);
   });
 }
