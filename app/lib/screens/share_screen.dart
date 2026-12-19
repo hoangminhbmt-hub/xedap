@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -146,14 +147,24 @@ class _ShareScreenState extends State<ShareScreen> {
   /// Chụp thẻ; kiểu Bản đồ thì chờ các ô bản đồ tải xong trước.
   Future<String> _image() async {
     if (_style == CardStyle.map) {
-      setState(() => _waitMsg = 'Đang tải bản đồ…');
+      // Hiện tiến độ: "Đang tải bản đồ 38/42"
+      void progress() {
+        if (mounted) setState(() => _waitMsg = 'Đang tải bản đồ ${_tiles.done}/${_tiles.requested}');
+      }
+
+      progress();
+      // cập nhật định kỳ (không nghe trực tiếp: ô có thể được xin giữa lúc dựng khung hình)
+      final ticker = Timer.periodic(const Duration(milliseconds: 300), (_) => progress());
       var ok = await _tiles.waitIdle(const Duration(seconds: 8));
+      // Chỉ còn 1–2 ô ở chỗ không có cung đường: gửi luôn, khỏi hỏi
+      if (!ok && _tiles.pending.value <= 2 && _tiles.missingOffRoute) ok = true;
       while (!ok && mounted) {
         final more = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
             title: const Text('Bản đồ chưa tải xong'),
-            content: const Text('Mạng đang chậm hoặc mất mạng. Gửi luôn ảnh hiện tại hay chờ thêm?'),
+            content: Text('Còn ${_tiles.pending.value}/${_tiles.requested} ô bản đồ chưa tải (mạng chậm '
+                'hoặc mất mạng). Gửi luôn thì chỗ thiếu là ô xám trống. Gửi luôn hay chờ thêm?'),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Gửi luôn')),
               FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Chờ thêm')),
@@ -163,6 +174,7 @@ class _ShareScreenState extends State<ShareScreen> {
         if (more != true) break;
         ok = await _tiles.waitIdle(const Duration(seconds: 8));
       }
+      ticker.cancel();
       if (mounted) setState(() => _waitMsg = null);
     }
     // 360 x 6 = 2160 px (khổ dọc 2160 x 3840): gửi "HD" trong Zalo để giữ độ nét
@@ -810,6 +822,7 @@ class _MapCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pts = r.latLngs;
+    tiles.route = pts;
     final showRoute = story || labels.isEmpty;
     final wx = r.weather != null ? kWxHeight : 0.0; // dải trên cao thêm cho 2 dòng thời tiết
     // Bản đồ dựng to gấp k lần rồi thu vào khung: mức phóng cao hơn, tên đường và địa điểm
@@ -834,7 +847,7 @@ class _MapCard extends StatelessWidget {
                 interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
               ),
               children: [
-                osmTiles(provider: tiles),
+                osmTiles(provider: tiles, panBuffer: 0),
                 PolylineLayer(polylines: [
                   Polyline(points: pts, strokeWidth: 6 * k, color: Colors.black54),
                   Polyline(points: pts, strokeWidth: 4 * k, color: const Color(0xFFFF6B00)),

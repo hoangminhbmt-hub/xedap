@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' show LatLng;
 
 import 'places.dart' show MapLabel, LabelKind;
@@ -23,7 +25,10 @@ const kDanger = Color(0xFFFF4757);
 /// [retina] giữ để tương thích – hai nguồn này không có ô @2x.
 /// [noText]: nền xám nhạt KHÔNG in chữ (Esri Light Gray Base) – dùng khi app tự đặt nhãn địa
 /// danh, để chữ của bản đồ không chồng lên nhãn. Nền này chỉ có tới mức phóng 16.
-TileLayer osmTiles({bool retina = false, TileProvider? provider, bool noText = false}) => TileLayer(
+/// [panBuffer]: số vòng ô tải dư quanh khung (để kéo bản đồ); ảnh chia sẻ không kéo nên 0.
+TileLayer osmTiles({bool retina = false, TileProvider? provider, bool noText = false, int panBuffer = 1}) =>
+    TileLayer(
+      panBuffer: panBuffer,
       key: ValueKey(noText),
       urlTemplate: noText
           ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'
@@ -61,16 +66,70 @@ Widget osmAttribution() => const SimpleAttributionWidget(
       backgroundColor: Colors.black54,
     );
 
-/// Theo dõi các ô bản đồ đang tải, để chụp ảnh chia sẻ khi bản đồ đã hiện đủ.
-class TrackedTileProvider extends NetworkTileProvider {
-  final pending = ValueNotifier<int>(0);
-  int requested = 0, failed = 0;
+/// Mỗi ô bản đồ chỉ chờ tối đa [limit]: quá hạn coi như lỗi -> flutter_map tự lấy ô đó
+/// từ máy chủ dự phòng, khỏi treo cả ảnh vì một ô (sóng chập chờn).
+class TimeoutClient extends http.BaseClient {
+  final http.Client _inner;
+  final Duration limit;
+  TimeoutClient(this._inner, {this.limit = const Duration(seconds: 4)});
 
   @override
-  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
-    final img = super.getImage(coordinates, options);
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final end = DateTime.now().add(limit);
+    Duration left() {
+      final d = end.difference(DateTime.now());
+      return d.isNegative ? Duration.zero : d;
+    }
+
+    final res = await _inner.send(request).timeout(left());
+    final bytes = await res.stream.toBytes().timeout(left());
+    return http.StreamedResponse(Stream.value(bytes), res.statusCode,
+        contentLength: bytes.length,
+        request: res.request,
+        headers: res.headers,
+        reasonPhrase: res.reasonPhrase);
+  }
+
+  @override
+  void close() => _inner.close();
+}
+
+/// Theo dõi các ô bản đồ đang tải, để chụp ảnh chia sẻ khi bản đồ đã hiện đủ.
+class TrackedTileProvider extends NetworkTileProvider {
+  TrackedTileProvider() : super(httpClient: TimeoutClient(http.Client()));
+  final pending = ValueNotifier<int>(0);
+  int requested = 0, failed = 0;
+  final _waiting = <TileCoordinates>{};
+
+  /// Lộ trình: để biết ô còn thiếu có nằm trên cung đường không
+  List<LatLng> route = const [];
+
+  /// Đã tải xong (kể cả ô lỗi)
+  int get done => requested - pending.value;
+
+  /// Các ô còn thiếu đều ở chỗ không có cung đường (mép ảnh, nền trống)
+  bool get missingOffRoute => _waiting.every((c) {
+        final n = pow(2, c.z).toDouble();
+        double lat(int y) => atan(_sinh(pi * (1 - 2 * y / n))) * 180 / pi;
+        final w = c.x / n * 360 - 180, e = (c.x + 1) / n * 360 - 180;
+        final north = lat(c.y), south = lat(c.y + 1);
+        return !route.any((p) =>
+            p.longitude >= w && p.longitude <= e && p.latitude <= north && p.latitude >= south);
+      });
+
+  static double _sinh(double x) => (exp(x) - exp(-x)) / 2;
+
+  // flutter_map 8 gọi hàm này (không gọi getImage) – trước đây đếm sai nên lần nào cũng
+  // chờ hết 8 giây rồi hỏi "Bản đồ chưa tải xong"
+  @override
+  ImageProvider getImageWithCancelLoadingSupport(
+      TileCoordinates coordinates, TileLayer options, Future<void> cancelLoading) =>
+      _track(coordinates, super.getImageWithCancelLoadingSupport(coordinates, options, cancelLoading));
+
+  ImageProvider _track(TileCoordinates coordinates, ImageProvider img) {
     requested++;
     pending.value++;
+    _waiting.add(coordinates);
     final stream = img.resolve(ImageConfiguration.empty);
     late final ImageStreamListener l;
     var done = false;
@@ -78,6 +137,7 @@ class TrackedTileProvider extends NetworkTileProvider {
       if (done) return;
       done = true;
       if (!ok) failed++;
+      _waiting.remove(coordinates);
       pending.value--;
       Future.microtask(() => stream.removeListener(l));
     }
