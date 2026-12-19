@@ -306,17 +306,7 @@ class _RideScreenState extends State<RideScreen> {
                               ),
                             ),
                           ],
-                          if (!t.active) ...[
-                            const SizedBox(height: 6),
-                            GestureDetector(
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const ForecastScreen(),
-                                ),
-                              ),
-                              child: const _Badge('🌤 Dự báo đạp xe  ›'),
-                            ),
-                          ],
+
                         ],
                       ),
                     ),
@@ -521,6 +511,15 @@ class _RideScreenState extends State<RideScreen> {
                   icon: const Icon(Icons.play_arrow_rounded, size: 32),
                   label: const Text('BẮT ĐẦU', style: txt),
                 ),
+              ),
+              const SizedBox(width: 10),
+              IconButton.filledTonal(
+                tooltip: 'Dự báo đạp xe',
+                style: IconButton.styleFrom(minimumSize: const Size(60, 60)),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ForecastScreen()),
+                ),
+                icon: const Icon(Icons.wb_sunny_outlined),
               ),
               const SizedBox(width: 10),
               IconButton.filledTonal(
