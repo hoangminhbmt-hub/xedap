@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'forecast.dart' show RidePref;
+import 'reminders.dart';
 
 import 'models.dart';
 
@@ -41,6 +42,8 @@ class AppSettings extends ChangeNotifier {
   // Có hẹn: remindDate = ngày nhắc (từ hôm nay tới ngày đạp).
   String? planDate, remindDate;
   bool fcPrevDay = true;
+  // Từ 1.10.7: danh sách lời nhắc (ngày + giờ + nhắc/báo thức); các trường trên chỉ để chuyển dữ liệu cũ
+  List<Reminder> reminders = const [Reminder(at: 1200)];
   bool fcVoice = true; // đọc to lời nhắc dự báo
   int get placeVoice =>
       mode == VehicleMode.bike ? placeVoiceBike : placeVoiceMoto;
@@ -88,6 +91,18 @@ class AppSettings extends ChangeNotifier {
       fcVoice = p.getBool('fcVoice') ?? fcVoice;
       planDate = p.getString('planDate');
       remindDate = p.getString('remindDate');
+      final raw = p.getString('fcReminders');
+      if (raw != null) {
+        reminders = Reminder.decode(raw);
+      } else {
+        // chuyển từ bản cũ: một lời nhắc theo cài đặt trước đây
+        reminders = !fcNotify
+            ? []
+            : planDate != null && remindDate != null
+            ? [Reminder(date: remindDate, at: fcAt)]
+            : [Reminder(at: fcAt)];
+        p.setString('fcReminders', Reminder.encode(reminders));
+      }
       _expirePlan();
       RidePref.current = RidePref(rideFrom, rideTo);
     } catch (_) {}
@@ -95,6 +110,12 @@ class AppSettings extends ChangeNotifier {
 
   /// Buổi hẹn đã qua (quá giờ đạp xong) -> về hằng ngày
   void _expirePlan() {
+    final now = DateTime.now();
+    final kept = [for (final r in reminders) if (!r.expired(now)) r];
+    if (kept.length != reminders.length) {
+      reminders = kept;
+      _p?.setString('fcReminders', Reminder.encode(kept));
+    }
     final d = planDate == null ? null : DateTime.tryParse(planDate!);
     if (d == null) return;
     final end = d.add(Duration(minutes: rideTo));
@@ -108,9 +129,9 @@ class AppSettings extends ChangeNotifier {
 
   /// Gọi khi mở màn Dự báo / Cài đặt: buổi hẹn đã qua thì về hằng ngày
   void refreshPlan() {
-    final had = planDate;
+    final had = planDate, n = reminders.length;
     _expirePlan();
-    if (had != planDate) notifyListeners();
+    if (had != planDate || n != reminders.length) notifyListeners();
   }
 
   void update(void Function(AppSettings s) f) {
@@ -142,6 +163,7 @@ class AppSettings extends ChangeNotifier {
       p.setBool('fcNotify', fcNotify);
       p.setInt('fcAt', fcAt);
       p.setBool('fcPrevDay', fcPrevDay);
+      p.setString('fcReminders', Reminder.encode(reminders));
       p.setBool('fcVoice', fcVoice);
       planDate == null
           ? p.remove('planDate')

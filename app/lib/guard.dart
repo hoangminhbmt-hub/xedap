@@ -136,6 +136,9 @@ class Guard extends ChangeNotifier {
 
   /// Đóng app và bỏ khỏi danh sách ứng dụng gần đây
   static Future<void> exitApp() => _call('exitApp');
+
+  /// Báo thức đạp xe xong: thôi hiện trên màn hình khoá
+  static Future<void> alarmDone() => _call('alarmDone');
   Future<void> enableBt() => _call('enableBt');
   Future<void> ignoreBattery() => _call('ignoreBattery');
   Future<void> fullScreenSetting() => _call('fullScreenSetting');

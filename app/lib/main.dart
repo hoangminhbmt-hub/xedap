@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'forecast_reminder.dart';
 import 'guard.dart';
 import 'maintenance.dart';
 import 'power.dart';
+import 'screens/bike_alarm_screen.dart';
 import 'screens/crash_screen.dart';
 import 'screens/guard_screen.dart';
 import 'screens/maintenance_screen.dart';
@@ -21,8 +25,46 @@ Future<void> main() async {
   await Maintenance.i.load();
   Maintenance.i.flushZalo(); // tin Zalo còn tồn từ lúc mất sóng
   Voice.init();
-  initForecastReminder(); // hẹn nhắc dự báo 20:00 (không chờ)
+  // báo thức đạp xe mở app (màn khoá / bấm thông báo) -> màn báo thức
+  final launch = await initAlarmHandling(_onNotification);
+  initForecastReminder(); // hẹn nhắc + báo thức (không chờ)
   runApp(const HanhTrinhApp());
+  if (launch != null) {
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _onNotification(launch),
+    );
+  }
+}
+
+final navKey = GlobalKey<NavigatorState>();
+
+/// Bấm vào thông báo: báo thức -> màn báo thức (nút Tắt trên thông báo: đọc dự báo luôn)
+void _onNotification(NotificationResponse r) {
+  Map<String, dynamic> j;
+  try {
+    j = jsonDecode(r.payload ?? '') as Map<String, dynamic>;
+  } catch (_) {
+    return;
+  }
+  if (j['alarm'] != true) return;
+  final title = j['t'] as String? ?? 'Dậy đạp xe',
+      body = j['b'] as String? ?? '';
+  if (r.actionId == 'tat') {
+    stopAlarm(r.id);
+    Guard.alarmDone();
+    speakForecast(body);
+    return;
+  }
+  void open() => navKey.currentState?.push(
+    MaterialPageRoute(
+      builder: (_) => BikeAlarmScreen(title: title, body: body, id: r.id),
+    ),
+  );
+  if (navKey.currentState != null) {
+    open();
+  } else {
+    WidgetsBinding.instance.addPostFrameCallback((_) => open());
+  }
 }
 
 class HanhTrinhApp extends StatelessWidget {
@@ -32,6 +74,7 @@ class HanhTrinhApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Hành Trình',
+      navigatorKey: navKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -97,8 +140,9 @@ class _HomeState extends State<Home> {
     if (Guard.i.openTab.value == 'maint') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const MaintenanceScreen()));
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const MaintenanceScreen()));
         }
       });
     }

@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../forecast.dart';
 import '../forecast_reminder.dart';
+import '../reminders.dart';
 import '../settings.dart';
 import '../widgets.dart';
 import 'forecast_screen.dart' show levelColor;
 
 /// Lịch đạp (màn Dự báo và Cài đặt dùng chung):
 ///   🚲 Đạp:  CN 21/12 · 4:30 → 7:00     [Đổi]
-///   🔔 Nhắc: T6 19/12 · 20:00
+///   Nhắc tới: 🔔 Hôm nay 20:00  (3 lời nhắc)
 class PlanBox extends StatelessWidget {
   final Forecast? fc;
   const PlanBox({super.key, this.fc});
@@ -80,11 +81,13 @@ class PlanBox extends StatelessWidget {
                       Text.rich(
                         TextSpan(
                           children: [
-                            const TextSpan(text: '🔔 Nhắc: ', style: dim),
+                            const TextSpan(text: 'Nhắc tới: ', style: dim),
                             TextSpan(
-                              text: remindText(s),
+                              text: remindText(s.reminders, DateTime.now()),
                               style: big.copyWith(
-                                color: s.fcNotify ? kAccent : Colors.white54,
+                                color: s.reminders.isEmpty
+                                    ? Colors.white54
+                                    : kAccent,
                               ),
                             ),
                           ],
@@ -109,16 +112,28 @@ class PlanBox extends StatelessWidget {
   );
 }
 
-/// "Hôm trước · 20:00", "T7 20/12 · 20:00", "Tắt"
-String remindText(AppSettings s) {
-  if (!s.fcNotify) return 'Tắt';
-  final rd = parseDay(s.remindDate);
-  final when = s.planDate == null
-      ? (s.fcPrevDay ? 'Hôm trước' : 'Cùng ngày')
-      : rd == null
-      ? '?'
-      : dayShort(rd);
-  return '$when · ${fmtMin(s.fcAt)}';
+/// Lời nhắc sắp tới gần nhất: "⏰ Ngày mai 4:00 (3 lời nhắc)", "Tắt"
+String remindText(List<Reminder> l, DateTime now) {
+  if (l.isEmpty) return 'Tắt';
+  Reminder? best;
+  DateTime? bt;
+  for (final r in l) {
+    final t = r.nextTime(now);
+    if (t != null && (bt == null || t.isBefore(bt))) {
+      best = r;
+      bt = t;
+    }
+  }
+  if (best == null || bt == null) return 'Tắt';
+  final today = DateTime(now.year, now.month, now.day);
+  final diff = DateTime(bt.year, bt.month, bt.day).difference(today).inDays;
+  final day = diff == 0
+      ? 'Hôm nay'
+      : diff == 1
+      ? 'Ngày mai'
+      : dayShort(bt);
+  return '${best.alarm ? '⏰' : '🔔'} $day ${fmtMin(best.at)}'
+      '${l.length > 1 ? '  (${l.length} lời nhắc)' : ''}';
 }
 
 Future<void> showPlanSheet(BuildContext context, Forecast? fc) async {
@@ -142,9 +157,9 @@ class _PlanSheet extends StatefulWidget {
 
 class _PlanSheetState extends State<_PlanSheet> {
   final s = AppSettings.i;
-  late String? planDate = s.planDate, remindDate = s.remindDate;
-  late int from = s.rideFrom, to = s.rideTo, at = s.fcAt;
-  late bool notify = s.fcNotify, prevDay = s.fcPrevDay;
+  late String? planDate = s.planDate;
+  late int from = s.rideFrom, to = s.rideTo;
+  late List<Reminder> rems = [...s.reminders];
   String? _err, _log, _testMsg;
   bool _testing = false;
 
@@ -156,53 +171,30 @@ class _PlanSheetState extends State<_PlanSheet> {
     });
   }
 
-  /// Thử nhắc ngay cho buổi đạp theo lựa chọn đang có trên bảng
-  Future<void> _test() async {
-    setState(() {
-      _testing = true;
-      _testMsg = null;
-    });
-    final pd = parseDay(planDate);
-    final rideDay =
-        pd ?? (prevDay ? _today.add(const Duration(days: 1)) : _today);
-    final r = await testReminder(rideDay, RidePref(from, to));
-    final log = await lastReminderLog();
-    if (!mounted) return;
-    setState(() {
-      _testing = false;
-      _testMsg = r.startsWith('đã báo')
-          ? 'Đã gửi thông báo thử. Không nghe chuông / giọng đọc thì xem: '
-                'Cài đặt điện thoại › Ứng dụng › Hành Trình › Thông báo (bật), '
-                'và tắt chế độ im lặng.'
-          : 'Chưa báo được: $r.';
-      _log = log;
-    });
-  }
-
   DateTime get _today {
     final n = DateTime.now();
     return DateTime(n.year, n.month, n.day);
   }
 
-  /// Các ngày chọn được: theo dự báo (tới 16 ngày), không có dự báo thì 7 ngày
-  List<DateTime> get _days {
-    final fc = widget.fc;
-    if (fc != null) {
-      final ds = [
-        for (final d in fc.days)
-          if (!d.date.isBefore(_today) && _open(d.date)) d.date,
-      ];
-      if (ds.isNotEmpty) return ds;
-    }
-    return [
-      for (var i = 0; i < 7; i++)
-        if (_open(_today.add(Duration(days: i)))) _today.add(Duration(days: i)),
-    ];
-  }
+  RideSchedule get _ride => RideSchedule.of(planDate, from, to, DateTime.now());
 
   /// Còn kịp đạp ngày [d] (chưa quá giờ đạp xong)
   bool _open(DateTime d) =>
       DateTime.now().isBefore(d.add(Duration(minutes: to)));
+
+  /// Các ngày trong dự báo (tới 16 ngày); không có dự báo thì 16 ngày tới
+  List<DateTime> get _allDays {
+    final fc = widget.fc;
+    final ds = fc == null
+        ? <DateTime>[]
+        : [
+            for (final d in fc.days)
+              if (!d.date.isBefore(_today)) d.date,
+          ];
+    return ds.isNotEmpty
+        ? ds
+        : [for (var i = 0; i < 16; i++) _today.add(Duration(days: i))];
+  }
 
   Level? _level(DateTime d) {
     final fc = widget.fc;
@@ -212,25 +204,14 @@ class _PlanSheetState extends State<_PlanSheet> {
     return w == null ? null : levelOf(w.score);
   }
 
-  void _pickDay(String? key) => setState(() {
-    _err = null;
-    planDate = key;
-    if (key == null) {
-      remindDate = null;
-      // giờ nhắc trước giờ đạp -> nhắc cùng ngày được; không thì nhắc hôm trước
-      prevDay = at >= from;
-      return;
-    }
-    final pd = DateTime.parse(key);
-    final before = pd.subtract(const Duration(days: 1));
-    if (before.isBefore(_today)) {
-      // đạp ngay hôm nay/mai không còn hôm trước: nhắc sáng cùng ngày, trước giờ đạp 45 phút
-      remindDate = key;
-      at = (from - 45).clamp(0, 1439);
-    } else {
-      remindDate = dayKey(before); // nhắc hôm trước: giờ nào cũng được
-    }
-  });
+  String _dayName(DateTime d) {
+    final diff = d.difference(_today).inDays;
+    return diff == 0
+        ? 'Hôm nay'
+        : diff == 1
+        ? 'Ngày mai'
+        : dayShort(d);
+  }
 
   Future<int?> _time(int m, String help) async {
     final t = await showTimePicker(
@@ -249,6 +230,79 @@ class _PlanSheetState extends State<_PlanSheet> {
     return t == null ? null : t.hour * 60 + t.minute;
   }
 
+  /// Chọn ngày cho lời nhắc: Mỗi ngày / một ngày trong 16 ngày tới
+  Future<void> _pickRemindDay(int i) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kBg,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Nhắc vào ngày nào?',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _chip(
+                      'Mỗi ngày',
+                      rems[i].date == null,
+                      () => Navigator.pop(ctx, ''),
+                    ),
+                    for (final d in _allDays)
+                      _chip(
+                        _dayName(d),
+                        rems[i].date == dayKey(d),
+                        () => Navigator.pop(ctx, dayKey(d)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked == null) return;
+    setState(() {
+      _err = null;
+      rems[i] = picked.isEmpty
+          ? rems[i].copyWith(clearDate: true)
+          : rems[i].copyWith(date: picked);
+    });
+  }
+
+  /// Thử nhắc ngay cho buổi đạp tới
+  Future<void> _test() async {
+    setState(() {
+      _testing = true;
+      _testMsg = null;
+    });
+    final rideDay =
+        _ride.rideAfter(DateTime.now()) ?? _today.add(const Duration(days: 1));
+    final r = await testReminder(rideDay, RidePref(from, to));
+    final log = await lastReminderLog();
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _testMsg = r.startsWith('đã báo')
+          ? 'Đã gửi thông báo thử. Không nghe chuông / giọng đọc thì xem: '
+                'Cài đặt điện thoại › Ứng dụng › Hành Trình › Thông báo (bật), '
+                'và tắt chế độ im lặng.'
+          : 'Chưa báo được: $r.';
+      _log = log;
+    });
+  }
+
   /// Lỗi khi lưu (null = hợp lệ)
   String? _check() {
     if (to <= from) return 'Giờ đạp xong phải sau giờ bắt đầu ${fmtMin(from)}.';
@@ -257,39 +311,12 @@ class _PlanSheetState extends State<_PlanSheet> {
     if (pd != null && now.isAfter(pd.add(Duration(minutes: to)))) {
       return 'Giờ đạp hôm nay đã qua – chọn ngày khác.';
     }
-    if (!notify) return null;
-    if (pd == null) {
-      // hôm trước: giờ nào cũng trước giờ đạp; cùng ngày: phải trước giờ đạp
-      if (!prevDay && at >= from) {
-        return 'Nhắc cùng ngày thì giờ nhắc phải trước giờ đạp ${fmtMin(from)}.';
+    for (final r in rems) {
+      if (r.nextTime(now) == null) {
+        return 'Lời nhắc ${reminderDay(r, now)} ${fmtMin(r.at)} đã qua giờ – đổi ngày hoặc giờ.';
       }
-      return null;
-    }
-    final rd = parseDay(remindDate);
-    if (rd == null) return 'Chọn ngày nhắc.';
-    if (rd == pd && at >= from) {
-      return 'Nhắc đúng ngày đạp thì giờ nhắc phải trước ${fmtMin(from)}.';
-    }
-    if (!rd.add(Duration(minutes: at)).isAfter(now)) {
-      return 'Giờ nhắc này đã qua – chọn giờ muộn hơn hoặc ngày khác.';
     }
     return null;
-  }
-
-  /// Câu giải thích: "Lúc 20:00 T7 20/12 sẽ báo thời tiết buổi đạp CN 21/12, 4:30–7:00."
-  String _explain() {
-    final ride = '${fmtMin(from)}–${fmtMin(to)}';
-    if (!notify) return 'Không nhắc. Mở màn Dự báo để xem khi cần.';
-    final pd = parseDay(planDate);
-    if (pd == null) {
-      return prevDay
-          ? 'Lúc ${fmtMin(at)} hôm trước sẽ báo thời tiết buổi đạp $ride (ngày hôm sau).'
-          : 'Lúc ${fmtMin(at)} sẽ báo thời tiết buổi đạp $ride cùng ngày.';
-    }
-    final rd = parseDay(remindDate);
-    if (rd == null) return '';
-    return 'Lúc ${fmtMin(at)} ngày ${dayShort(rd)} sẽ báo thời tiết buổi đạp '
-        '${dayShort(pd)}, $ride. Đạp xong app tự về nhắc hằng ngày.';
   }
 
   Future<void> _save() async {
@@ -300,15 +327,15 @@ class _PlanSheetState extends State<_PlanSheet> {
     }
     s.update((x) {
       x.planDate = planDate;
-      x.remindDate = planDate == null ? null : remindDate;
       x.rideFrom = from;
       x.rideTo = to;
-      x.fcAt = at;
-      x.fcNotify = notify;
-      x.fcPrevDay = prevDay;
+      x.reminders = [...rems];
+      x.fcNotify = rems.isNotEmpty;
     });
     if (mounted) Navigator.pop(context);
-    if (notify) await askNotificationPermission();
+    if (rems.isNotEmpty) {
+      await askNotificationPermission(alarm: rems.any((r) => r.alarm));
+    }
     await scheduleEveningReminder();
   }
 
@@ -324,7 +351,7 @@ class _PlanSheetState extends State<_PlanSheet> {
       borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 48, minWidth: 64),
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 56),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: on ? kAccent : kPanel,
@@ -363,7 +390,7 @@ class _PlanSheetState extends State<_PlanSheet> {
           width: 1.5,
         ),
         foregroundColor: kAccent,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
       ),
       child: Text(
         t,
@@ -380,27 +407,113 @@ class _PlanSheetState extends State<_PlanSheet> {
     ),
   );
 
+  /// Một lời nhắc: [Ngày ▾] [Giờ]  🗑 / [🔔 Nhắc] [⏰ Báo thức] / → báo buổi đạp ...
+  Widget _remRow(int i) {
+    final r = rems[i];
+    final now = DateTime.now();
+    final t = r.nextTime(now);
+    final ride = t == null ? null : _ride.rideAfter(t);
+    final info = t == null
+        ? 'Giờ này đã qua – đổi ngày hoặc giờ'
+        : ride == null
+        ? 'Không có buổi đạp nào sau giờ này'
+        : '→ báo buổi đạp ${dayShort(ride)}, ${fmtMin(from)}–${fmtMin(to)}';
+    final bad = t == null || ride == null;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: kPanel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: r.alarm ? kAccent : Colors.white24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        height: 50,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _pickRemindDay(i),
+                          iconAlignment: IconAlignment.end,
+                          icon: const Icon(Icons.arrow_drop_down),
+                          label: Text(
+                            reminderDay(r, now),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _timeBtn(fmtMin(r.at), () async {
+                        final m = await _time(
+                          r.at,
+                          r.alarm ? 'Giờ báo thức' : 'Giờ nhắc',
+                        );
+                        if (m != null) {
+                          setState(() {
+                            _err = null;
+                            rems[i] = rems[i].copyWith(at: m);
+                          });
+                        }
+                      }),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Xoá lời nhắc',
+                iconSize: 28,
+                onPressed: () => setState(() {
+                  _err = null;
+                  rems.removeAt(i);
+                }),
+                icon: const Icon(Icons.delete_outline, color: Colors.white70),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _chip('🔔 Nhắc', !r.alarm, () {
+                setState(() => rems[i] = rems[i].copyWith(alarm: false));
+              }),
+              _chip('⏰ Báo thức', r.alarm, () {
+                setState(() => rems[i] = rems[i].copyWith(alarm: true));
+              }),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            info,
+            style: TextStyle(
+              fontSize: 15,
+              color: bad ? kDanger : Colors.white70,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final days = _days;
-    final pd = parseDay(planDate);
-    final tomorrow = _today.add(const Duration(days: 1));
-    String dayName(DateTime d) => d == _today
-        ? 'Hôm nay'
-        : d == tomorrow
-        ? 'Ngày mai'
-        : dayShort(d);
-    // ngày nhắc chọn được: hôm nay -> ngày đạp
-    final remindDays = pd == null
-        ? const <DateTime>[]
-        : [
-            for (
-              var d = _today;
-              !d.isAfter(pd);
-              d = d.add(const Duration(days: 1))
-            )
-              d,
-          ];
+    final days = [
+      for (final d in _allDays)
+        if (_open(d)) d,
+    ];
     return SafeArea(
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.92,
@@ -421,16 +534,20 @@ class _PlanSheetState extends State<_PlanSheet> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        _chip(
-                          'Hằng ngày',
-                          planDate == null,
-                          () => _pickDay(null),
-                        ),
+                        _chip('Hằng ngày', planDate == null, () {
+                          setState(() {
+                            _err = null;
+                            planDate = null;
+                          });
+                        }),
                         for (var i = 0; i < days.length; i++)
                           _chip(
-                            dayName(days[i]),
+                            _dayName(days[i]),
                             planDate == dayKey(days[i]),
-                            () => _pickDay(dayKey(days[i])),
+                            () => setState(() {
+                              _err = null;
+                              planDate = dayKey(days[i]);
+                            }),
                             dot: switch (_level(days[i])) {
                               null => null,
                               final l => levelColor(l),
@@ -478,83 +595,30 @@ class _PlanSheetState extends State<_PlanSheet> {
                         }),
                       ],
                     ),
-                    _step('3', 'Nhắc'),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (pd == null) ...[
-                          _chip('Hôm trước', notify && prevDay, () {
-                            setState(() {
-                              _err = null;
-                              notify = true;
-                              prevDay = true;
-                            });
-                          }),
-                          _chip('Cùng ngày', notify && !prevDay, () {
-                            setState(() {
-                              _err = null;
-                              notify = true;
-                              prevDay = false;
-                              if (at >= from) at = (from - 45).clamp(0, 1439);
-                            });
-                          }),
-                        ] else
-                          for (final d in remindDays)
-                            _chip(
-                              d == pd ? '${dayName(d)} (ngày đạp)' : dayName(d),
-                              notify && remindDate == dayKey(d),
-                              () => setState(() {
-                                _err = null;
-                                notify = true;
-                                remindDate = dayKey(d);
-                                // nhắc đúng ngày đạp: phải trước giờ đạp
-                                if (d == pd && at >= from) {
-                                  at = (from - 45).clamp(0, 1439);
-                                }
-                              }),
-                            ),
-                        _chip('Tắt', !notify, () {
-                          setState(() {
+                    _step('3', 'Nhắc / báo thức'),
+                    const Text(
+                      'Mỗi lời nhắc báo thời tiết cho buổi đạp gần nhất sau giờ đó. '
+                      '⏰ Báo thức: đúng giờ, chuông kêu đến khi bấm Tắt.',
+                      style: TextStyle(fontSize: 14, color: Colors.white70),
+                    ),
+                    const SizedBox(height: 8),
+                    for (var i = 0; i < rems.length; i++) _remRow(i),
+                    if (rems.length < 8)
+                      SizedBox(
+                        height: 50,
+                        child: OutlinedButton.icon(
+                          onPressed: () => setState(() {
                             _err = null;
-                            notify = false;
-                          });
-                        }),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        const Text('Lúc  ', style: TextStyle(fontSize: 17)),
-                        _timeBtn(
-                          fmtMin(at),
-                          notify
-                              ? () async {
-                                  final m = await _time(at, 'Giờ nhắc');
-                                  if (m != null) {
-                                    setState(() {
-                                      _err = null;
-                                      at = m;
-                                    });
-                                  }
-                                }
-                              : null,
+                            rems.add(const Reminder(at: 1200));
+                          }),
+                          icon: const Icon(Icons.add),
+                          label: const Text(
+                            'Thêm lời nhắc',
+                            style: TextStyle(fontSize: 18),
+                          ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: kPanel,
-                        borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Text(
-                        _explain(),
-                        style: const TextStyle(fontSize: 16),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     SizedBox(
                       height: 52,
                       child: FilledButton.tonalIcon(

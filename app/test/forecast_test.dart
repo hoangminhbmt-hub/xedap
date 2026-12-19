@@ -107,53 +107,7 @@ void main() {
     expect(b, contains('Nên nghỉ'));
   });
 
-  group('lịch nhắc', () {
-    RemindPlan plan({
-      bool prevDay = true,
-      int at = 1200,
-      DateTime? pd,
-      DateTime? rd,
-    }) => RemindPlan(
-      on: true,
-      prevDay: prevDay,
-      at: at,
-      rideFrom: 270,
-      rideTo: 420,
-      planDate: pd,
-      remindDate: rd,
-    );
-    final now = DateTime(2026, 12, 19, 14, 0); // T7 14:00
-
-    test('hằng ngày, tối hôm trước: 20:00 hôm nay báo cho ngày mai', () {
-      final (t, d) = plan().next(now)!;
-      expect(t, DateTime(2026, 12, 19, 20));
-      expect(d, DateTime(2026, 12, 20));
-      expect(
-        plan().dueNow(DateTime(2026, 12, 19, 20, 3)),
-        DateTime(2026, 12, 20),
-      );
-      expect(plan().dueNow(DateTime(2026, 12, 19, 15)), isNull);
-    });
-
-    test('hằng ngày, sáng cùng ngày: 3:45 mai báo cho mai', () {
-      final (t, d) = plan(prevDay: false, at: 225).next(now)!;
-      expect(t, DateTime(2026, 12, 20, 3, 45));
-      expect(d, DateTime(2026, 12, 20));
-    });
-
-    test('hẹn đạp T3, nhắc CN 20:00', () {
-      final p = plan(pd: DateTime(2026, 12, 22), rd: DateTime(2026, 12, 20));
-      final (t, d) = p.next(now)!;
-      expect(t, DateTime(2026, 12, 20, 20));
-      expect(d, DateTime(2026, 12, 22));
-      expect(p.dueNow(DateTime(2026, 12, 20, 20, 1)), DateTime(2026, 12, 22));
-      expect(
-        p.dueNow(DateTime(2026, 12, 21, 20, 1)),
-        isNull,
-      ); // ngày khác: không nhắc
-      expect(p.next(DateTime(2026, 12, 20, 21)), isNull); // đã nhắc xong
-    });
-  });
+  // lịch nhắc: xem test/reminders_test.dart
 
   test('câu đọc tiếng Việt', () {
     expect(

@@ -54,6 +54,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         prefs = Prefs(this)
         pendingTab = intent?.getStringExtra("tab")
+        wakeForAlarm(intent)
         val messenger = engine.dartExecutor.binaryMessenger
         MethodChannel(messenger, "xedap/guard").setMethodCallHandler(::handle)
         EventChannel(messenger, "xedap/guard/events").setStreamHandler(object : EventChannel.StreamHandler {
@@ -85,7 +86,22 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        wakeForAlarm(intent)
         intent.getStringExtra("tab")?.let { events?.success(mapOf("openTab" to it)) }
+    }
+
+    /**
+     * Báo thức đạp xe (thông báo id 8100..8199 của gói flutter_local_notifications) mở app:
+     * cho hiện trên màn hình khoá và bật sáng màn hình – chỉ lúc này, xong thì tắt (alarmDone).
+     */
+    private fun wakeForAlarm(i: Intent?) {
+        if (i?.action != "SELECT_NOTIFICATION") return
+        val id = i.getIntExtra("notificationId", -1)
+        if (id !in 8100..8199) return
+        if (android.os.Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
     }
 
     /** Gộp nhiều lần thay đổi liên tiếp thành một lần gửi trạng thái sang Flutter */
@@ -172,6 +188,13 @@ class MainActivity : FlutterActivity() {
             "state" -> result.success(state())
             "takeTab" -> { result.success(pendingTab); pendingTab = null }
             "exitApp" -> { result.success(null); finishAndRemoveTask() }
+            "alarmDone" -> {
+                if (android.os.Build.VERSION.SDK_INT >= 27) {
+                    setShowWhenLocked(false)
+                    setTurnScreenOn(false)
+                }
+                result.success(null)
+            }
             "start" -> {
                 if (!hasBtPermissions()) { result.success(false); return }
                 prefs.stopped = false

@@ -9,6 +9,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hanh_trinh/forecast.dart';
+import 'package:hanh_trinh/reminders.dart';
+import 'package:hanh_trinh/settings.dart';
 import 'package:hanh_trinh/screens/forecast_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -43,6 +45,12 @@ void main() {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
       await t.pump(const Duration(milliseconds: 100));
     }
+    AppSettings.i.update((x) => x.reminders = [
+      const Reminder(at: 1200),
+      const Reminder(at: 240, alarm: true),
+      Reminder(date: dayKey(DateTime.now().add(const Duration(days: 8))), at: 315, alarm: true),
+    ]);
+    await t.pump();
     final sheet = Platform.environment['SHEET'];
     if (sheet == 'day') await t.tap(find.text('T2 21/12'));
     if (sheet == 'long') await t.tap(find.text('16 ngày'));

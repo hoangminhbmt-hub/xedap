@@ -1,38 +1,42 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/timezone.dart' as tz;
 import 'package:workmanager/workmanager.dart';
 
 import 'forecast.dart';
+import 'reminders.dart';
 
-/// Nhắc theo giờ người dùng chọn: thông báo bật lên có chuông + đọc to bằng giọng tiếng Việt.
-/// Chạy nền bằng WorkManager (app đã tắt hẳn vẫn chạy; máy tiết kiệm pin có thể trễ ít phút);
-/// trễ quá 3 giờ thì bỏ.
+/// Lời nhắc dự báo đạp xe (danh sách trong Cài đặt / bảng Lên lịch đạp):
+/// - 🔔 Nhắc: WorkManager chạy nền (app tắt hẳn vẫn chạy, có thể trễ ít phút) -> tải dự báo,
+///   thông báo bật lên có chuông + đọc to.
+/// - ⏰ Báo thức: hẹn giờ chính xác của Android (AlarmManager) -> chuông báo thức kêu liên tục,
+///   sáng màn hình khi khoá, nút Tắt / Báo lại 5 phút. Nội dung dự báo được làm mới ~1 giờ trước.
 const _task = 'du_bao_toi';
-// kênh mới, mức cao: bật lên giữa màn hình, có chuông (kênh cũ 'du_bao' chỉ hiện im lặng trên thanh)
 const _chId = 'du_bao_2', _chName = 'Dự báo đạp xe';
 const _chDesc = 'Nhắc thời tiết trước giờ đạp xe';
+const _alarmCh = 'bao_thuc_dap_xe';
+const alarmBaseId = 8100, snoozeId = 8199, _maxAlarms = 20;
 
 @pragma('vm:entry-point')
 void forecastDispatcher() {
   Workmanager().executeTask((task, input) async {
     DartPluginRegistrant.ensureInitialized();
     try {
-      await runEveningReminder();
+      await runDueReminders();
     } catch (_) {}
     try {
-      // bỏ qua lần nhắc vừa chạy (tránh hẹn lại ngay lập tức nếu chạy sớm vài phút)
-      await scheduleEveningReminder(
-        after: DateTime.now().add(const Duration(minutes: 15)),
-      );
+      await scheduleEveningReminder();
     } catch (_) {}
     return true;
   });
 }
 
-/// Gọi lúc mở app: khởi động WorkManager và hẹn lần nhắc tới
+/// Gọi lúc mở app: khởi động WorkManager, hẹn lại nhắc và báo thức
 Future<void> initForecastReminder() async {
   try {
     await Workmanager().initialize(forecastDispatcher);
@@ -40,118 +44,236 @@ Future<void> initForecastReminder() async {
   } catch (_) {}
 }
 
-/// Lịch nhắc đọc từ máy (dùng được cả khi chạy nền)
-class RemindPlan {
-  final bool on, prevDay;
-  final int at, rideFrom, rideTo;
-  final DateTime? planDate, remindDate;
-  const RemindPlan({
-    required this.on,
-    required this.prevDay,
-    required this.at,
-    required this.rideFrom,
-    required this.rideTo,
-    this.planDate,
-    this.remindDate,
-  });
+// ---------------------------------------------------------------- đọc lịch từ máy
 
-  static RemindPlan read(SharedPreferences p, [DateTime? now]) {
-    final at = p.getInt('fcAt') ?? 1200, from = p.getInt('rideFrom') ?? 270;
-    final to = p.getInt('rideTo') ?? 420;
-    var pd = parseDay(p.getString('planDate'));
-    // buổi hẹn đã qua -> về hằng ngày (kể cả khi không mở app)
-    if (pd != null &&
-        (now ?? DateTime.now()).isAfter(pd.add(Duration(minutes: to)))) {
-      pd = null;
-    }
-    return RemindPlan(
-      on: p.getBool('fcNotify') ?? true,
-      prevDay: p.getBool('fcPrevDay') ?? (at >= from),
-      at: at,
-      rideFrom: from,
-      rideTo: to,
-      planDate: pd,
-      remindDate: pd == null ? null : parseDay(p.getString('remindDate')),
+class _Plan {
+  final RideSchedule ride;
+  final List<Reminder> list;
+  const _Plan(this.ride, this.list);
+
+  static _Plan read(SharedPreferences p, DateTime now) {
+    final raw = p.getString('fcReminders');
+    final list = raw != null
+        ? Reminder.decode(raw)
+        : (p.getBool('fcNotify') ?? true)
+        ? [Reminder(at: p.getInt('fcAt') ?? 1200)]
+        : <Reminder>[];
+    return _Plan(
+      RideSchedule.of(
+        p.getString('planDate'),
+        p.getInt('rideFrom') ?? 270,
+        p.getInt('rideTo') ?? 420,
+        now,
+      ),
+      [
+        for (final r in list)
+          if (!r.expired(now)) r,
+      ],
     );
-  }
-
-  /// Lần nhắc tới sau [now]: (lúc nhắc, ngày đạp được báo); không có -> null
-  (DateTime, DateTime)? next(DateTime now) {
-    if (!on) return null;
-    final today = DateTime(now.year, now.month, now.day);
-    DateTime at0(DateTime d) => d.add(Duration(minutes: at));
-    final pd = planDate, rd = remindDate;
-    if (pd != null) {
-      if (rd == null) return null;
-      final t = at0(rd);
-      return t.isAfter(now) ? (t, pd) : null;
-    }
-    var t = at0(today);
-    if (!t.isAfter(now)) t = at0(today.add(const Duration(days: 1)));
-    final d = DateTime(t.year, t.month, t.day);
-    return (t, prevDay ? d.add(const Duration(days: 1)) : d);
-  }
-
-  /// Ngày đạp cần báo nếu nhắc chạy lúc [now] (trễ tối đa 3 giờ); không phải lúc -> null
-  DateTime? dueNow(DateTime now) {
-    if (!on) return null;
-    final today = DateTime(now.year, now.month, now.day);
-    final m = now.hour * 60 + now.minute;
-    if (m < at - 10 || m > at + 180) return null;
-    final pd = planDate;
-    if (pd != null) return remindDate == today ? pd : null;
-    return prevDay ? today.add(const Duration(days: 1)) : today;
   }
 }
 
-Future<void> scheduleEveningReminder({DateTime? after}) async {
+// ---------------------------------------------------------------- hẹn giờ
+
+/// Hẹn lại tất cả: báo thức (giờ chính xác) + lần chạy nền tới của WorkManager
+Future<void> scheduleEveningReminder() async {
   final p = await SharedPreferences.getInstance();
-  final plan = RemindPlan.read(p);
   final now = DateTime.now();
-  final nx = plan.next(after ?? now);
-  DateTime when;
-  if (nx != null) {
-    // chạy sớm 2 phút cho kịp; dueNow vẫn nhận (±10 phút)
-    when = nx.$1.subtract(const Duration(minutes: 2));
-  } else if (plan.on && plan.planDate != null) {
-    // đã nhắc buổi hẹn: thức dậy sau buổi đạp để quay về nhắc hằng ngày
-    when = plan.planDate!.add(Duration(minutes: plan.rideTo + 1));
-  } else {
+  final plan = _Plan.read(p, now);
+  await _scheduleAlarms(p, plan, now);
+  // lần chạy nền tới: nhắc thường (sớm 2 phút) hoặc làm mới nội dung báo thức (sớm 60 phút)
+  DateTime? when;
+  void consider(DateTime? t) {
+    if (t != null &&
+        t.isAfter(now.add(const Duration(minutes: 1))) &&
+        (when == null || t.isBefore(when!))) {
+      when = t;
+    }
+  }
+
+  for (final r in plan.list) {
+    // bỏ qua lần vừa nhắc (đang trong khung tới hạn) để không chạy lặp
+    final t = r.nextTime(now.add(const Duration(minutes: 12)));
+    if (t == null) continue;
+    consider(t.subtract(Duration(minutes: r.alarm ? 60 : 2)));
+  }
+  if (when == null) {
     await Workmanager().cancelByUniqueName(_task);
     return;
   }
-  var delay = when.difference(now);
-  if (delay.isNegative) delay = Duration.zero;
   await Workmanager().registerOneOffTask(
     _task,
     _task,
-    initialDelay: delay,
+    initialDelay: when!.difference(now),
     existingWorkPolicy: ExistingWorkPolicy.replace,
     constraints: Constraints(networkType: NetworkType.connected),
   );
 }
 
-/// Xin quyền thông báo (Android 13+)
-Future<void> askNotificationPermission() async {
+tz.TZDateTime _tz(DateTime t) => tz.TZDateTime.from(t.toUtc(), tz.UTC);
+
+/// Báo thức: nội dung lấy từ dự báo đã lưu (WorkManager làm mới ~1 giờ trước)
+Future<void> _scheduleAlarms(
+  SharedPreferences p,
+  _Plan plan,
+  DateTime now,
+) async {
+  final n = await _plugin();
+  for (var i = 0; i < _maxAlarms; i++) {
+    await n.cancel(id: alarmBaseId + i);
+  }
+  final fc = await cachedForecast();
+  RidePref.current = plan.ride.pref;
+  var i = 0;
+  for (final r in plan.list) {
+    if (!r.alarm || i >= _maxAlarms) continue;
+    final t = r.nextTime(now);
+    if (t == null) continue;
+    final (title, body) = _alarmText(fc, plan.ride, t);
+    try {
+      await n.zonedSchedule(
+        id: alarmBaseId + i,
+        title: title,
+        body: body,
+        scheduledDate: _tz(t),
+        notificationDetails: _alarmDetails(body),
+        androidScheduleMode: AndroidScheduleMode.alarmClock,
+        matchDateTimeComponents: r.date == null
+            ? DateTimeComponents.time
+            : null,
+        payload: jsonEncode({'alarm': true, 't': title, 'b': body}),
+      );
+    } catch (_) {}
+    i++;
+  }
+}
+
+(String, String) _alarmText(Forecast? fc, RideSchedule ride, DateTime at) {
+  final day = ride.rideAfter(at);
+  final title = '⏰ Dậy đạp xe – ${ride.pref.text}';
+  if (day == null) return (title, 'Không có buổi đạp nào sau giờ này.');
+  final d = fc?.days.where((x) => dayKey(x.date) == dayKey(day));
+  if (fc == null || d == null || d.isEmpty) {
+    return (
+      title,
+      'Buổi đạp ${dayShort(day)} ${ride.pref.text}. Chưa có dự báo cho ngày này.',
+    );
+  }
+  final (t2, body) = planMessage(fc, d.first, ride.pref);
+  return (title, '${t2.replaceFirst('Dự báo buổi đạp ', '')}: $body');
+}
+
+NotificationDetails _alarmDetails(String body) => NotificationDetails(
+  android: AndroidNotificationDetails(
+    _alarmCh,
+    'Báo thức đạp xe',
+    channelDescription: 'Báo thức gọi dậy đạp xe, kèm dự báo',
+    importance: Importance.max,
+    priority: Priority.max,
+    category: AndroidNotificationCategory.alarm,
+    fullScreenIntent: true,
+    audioAttributesUsage: AudioAttributesUsage.alarm,
+    sound: const UriAndroidNotificationSound(
+      'content://settings/system/alarm_alert',
+    ),
+    playSound: true,
+    enableVibration: true,
+    autoCancel: false,
+    ongoing: true,
+    timeoutAfter: 10 * 60 * 1000, // kêu tối đa 10 phút
+    additionalFlags: Int32List.fromList([
+      4,
+    ]), // FLAG_INSISTENT: chuông kêu lặp đến khi tắt
+    styleInformation: BigTextStyleInformation(body),
+    actions: const [
+      AndroidNotificationAction('tat', 'Tắt', showsUserInterface: true),
+      AndroidNotificationAction('bao_lai', 'Báo lại 5 phút'),
+    ],
+  ),
+);
+
+/// Báo lại sau 5 phút (dùng cả trong nền khi bấm nút trên thông báo)
+Future<void> snoozeAlarm(String title, String body) async {
+  final n = await _plugin();
+  await n.zonedSchedule(
+    id: snoozeId,
+    title: title,
+    body: body,
+    scheduledDate: _tz(DateTime.now().add(const Duration(minutes: 5))),
+    notificationDetails: _alarmDetails(body),
+    androidScheduleMode: AndroidScheduleMode.alarmClock,
+    payload: jsonEncode({'alarm': true, 't': title, 'b': body}),
+  );
+}
+
+Future<void> stopAlarm(int? id) async {
+  final n = await _plugin();
+  if (id != null) await n.cancel(id: id);
+}
+
+/// Bấm "Báo lại 5 phút" khi app đang tắt: Android chạy hàm này trong nền
+@pragma('vm:entry-point')
+void alarmActionBackground(NotificationResponse r) async {
+  DartPluginRegistrant.ensureInitialized();
+  if (r.actionId != 'bao_lai') return;
   try {
-    await _plugin().then(
-      (n) => n
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.requestNotificationsPermission(),
+    final j = jsonDecode(r.payload ?? '{}') as Map<String, dynamic>;
+    if (r.id != null) await (await _plugin()).cancel(id: r.id!);
+    await snoozeAlarm(
+      j['t'] as String? ?? 'Dậy đạp xe',
+      j['b'] as String? ?? '',
     );
   } catch (_) {}
 }
 
-Future<FlutterLocalNotificationsPlugin> _plugin() async {
+// ---------------------------------------------------------------- thông báo
+
+FlutterLocalNotificationsPlugin? _n;
+
+/// Khởi tạo gói thông báo một lần; [onTap] (chỉ app đang mở) nhận bấm thông báo / nút Tắt
+Future<FlutterLocalNotificationsPlugin> _plugin({
+  void Function(NotificationResponse)? onTap,
+}) async {
+  if (_n != null && onTap == null) return _n!;
   final n = FlutterLocalNotificationsPlugin();
   await n.initialize(
     settings: const InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     ),
+    onDidReceiveNotificationResponse: onTap,
+    onDidReceiveBackgroundNotificationResponse: alarmActionBackground,
   );
-  return n;
+  return _n = n;
+}
+
+/// Gọi trong main(): nhận bấm báo thức; trả về báo thức đã mở app (nếu có)
+Future<NotificationResponse?> initAlarmHandling(
+  void Function(NotificationResponse) onTap,
+) async {
+  try {
+    final n = await _plugin(onTap: onTap);
+    final d = await n.getNotificationAppLaunchDetails();
+    return d?.didNotificationLaunchApp == true ? d!.notificationResponse : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Xin quyền thông báo (Android 13+), báo thức chính xác và hiện toàn màn hình
+Future<void> askNotificationPermission({bool alarm = false}) async {
+  try {
+    final a = (await _plugin())
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    await a?.requestNotificationsPermission();
+    if (alarm) {
+      if (await a?.canScheduleExactNotifications() == false) {
+        await a?.requestExactAlarmsPermission();
+      }
+      await a?.requestFullScreenIntentPermission();
+    }
+  } catch (_) {}
 }
 
 /// Ghi "Lần nhắc gần nhất" để người dùng (và người sửa app) biết nhắc có chạy không
@@ -167,8 +289,22 @@ Future<void> _log(SharedPreferences p, String what) async {
 Future<String?> lastReminderLog() async =>
     (await SharedPreferences.getInstance()).getString('fcLog');
 
-/// Hiện thông báo (bật lên, có chuông) và đọc to (nếu bật giọng đọc)
-Future<void> _notify(SharedPreferences p, String title, String body) async {
+/// Đọc to bằng giọng tiếng Việt (nếu bật)
+Future<void> speakForecast(String text) async {
+  final p = await SharedPreferences.getInstance();
+  if (!(p.getBool('fcVoice') ?? true)) return;
+  try {
+    final tts = FlutterTts();
+    await tts.setLanguage('vi-VN');
+    await tts.setSpeechRate(p.getDouble('voiceRate') ?? 0.5);
+    await tts.setVolume(1.0);
+    await tts.awaitSpeakCompletion(true);
+    await tts.speak(toSpeech(text));
+  } catch (_) {}
+}
+
+/// Hiện thông báo (bật lên, có chuông) và đọc to
+Future<void> _notify(String title, String body) async {
   final n = await _plugin();
   await n.show(
     id: 7301,
@@ -185,27 +321,12 @@ Future<void> _notify(SharedPreferences p, String title, String body) async {
       ),
     ),
   );
-  if (p.getBool('fcVoice') ?? true) {
-    try {
-      final tts = FlutterTts();
-      await tts.setLanguage('vi-VN');
-      await tts.setSpeechRate(p.getDouble('voiceRate') ?? 0.5);
-      await tts.setVolume(1.0);
-      await tts.awaitSpeakCompletion(true);
-      // chờ chuông thông báo kêu xong rồi mới đọc
-      await Future.delayed(const Duration(milliseconds: 1500));
-      await tts.speak(toSpeech('$title. $body'));
-    } catch (_) {}
-  }
+  await Future.delayed(const Duration(milliseconds: 1500)); // chờ chuông xong
+  await speakForecast('$title. $body');
 }
 
-/// Báo cho buổi đạp ngày [rideDay]: tải dự báo (lỗi mạng thì dùng bản lưu) -> thông báo + đọc.
-/// Trả lời kết quả (để ghi nhật ký / hiện cho người dùng).
-Future<String> _remind(
-  SharedPreferences p,
-  DateTime rideDay,
-  RidePref pref,
-) async {
+/// Báo cho buổi đạp ngày [rideDay]: tải dự báo (lỗi mạng thì dùng bản lưu) -> thông báo + đọc
+Future<String> _remind(DateTime rideDay, RidePref pref) async {
   RidePref.current = pref;
   // vị trí: nơi xem dự báo gần nhất (chạy nền không lấy GPS)
   final old = await cachedForecast();
@@ -215,7 +336,7 @@ Future<String> _remind(
   final day = fc.days.where((d) => dayKey(d.date) == dayKey(rideDay));
   if (day.isEmpty) return 'dự báo chưa có ngày ${dayShort(rideDay)}';
   final (title, body) = planMessage(fc, day.first, pref);
-  await _notify(p, title, body);
+  await _notify(title, body);
   final net = fc.fetched.isAfter(
     DateTime.now().subtract(const Duration(minutes: 5)),
   );
@@ -226,27 +347,44 @@ Future<String> _remind(
 Future<String> testReminder(DateTime rideDay, RidePref pref) async {
   final p = await SharedPreferences.getInstance();
   await askNotificationPermission();
-  final r = await _remind(p, rideDay, pref);
+  final r = await _remind(rideDay, pref);
   await _log(p, 'thử: $r');
   return r;
 }
 
-Future<void> runEveningReminder() async {
+/// Chạy nền: làm mới dự báo (cho báo thức) và báo các lời nhắc thường tới hạn
+Future<void> runDueReminders() async {
   final now = DateTime.now();
   final p = await SharedPreferences.getInstance();
-  final plan = RemindPlan.read(p);
-  final rideDay = plan.dueNow(now);
-  if (rideDay == null) {
-    if (plan.on && plan.planDate == null)
-      await _log(p, 'chạy nền nhưng chưa tới giờ nhắc');
-    return;
+  final plan = _Plan.read(p, now);
+  final fired = p.getStringList('fcFired') ?? [];
+  var any = false;
+  for (final r in plan.list) {
+    if (r.alarm) continue;
+    final t = r.dueAround(now);
+    if (t == null) continue;
+    final key = '${dayKey(t)} ${r.at}';
+    if (fired.contains(key)) continue;
+    final day = plan.ride.rideAfter(t);
+    if (day == null) continue;
+    any = true;
+    final res = await _remind(day, plan.ride.pref);
+    await _log(p, res);
+    if (res.startsWith('đã báo')) {
+      fired.add(key);
+      while (fired.length > 30) {
+        fired.removeAt(0);
+      }
+      await p.setStringList('fcFired', fired);
+    }
   }
-  // mỗi giờ nhắc chỉ báo một lần (đổi giờ nhắc để thử lại trong ngày vẫn được)
-  final key = '${dayKey(now)} ${plan.at}';
-  if (p.getString('fcNotified') == key) return;
-  final r = await _remind(p, rideDay, RidePref(plan.rideFrom, plan.rideTo));
-  await _log(p, r);
-  if (r.startsWith('đã báo')) await p.setString('fcNotified', key);
+  if (!any) {
+    // làm mới dự báo cho báo thức sắp tới
+    final old = await cachedForecast();
+    if (old != null) await loadForecast(old.lat, old.lng);
+    if (plan.list.any((r) => r.alarm))
+      await _log(p, 'đã làm mới dự báo cho báo thức');
+  }
 }
 
 /// Chữ hiển thị -> câu đọc tiếng Việt: "T6 25/12" -> "thứ Sáu ngày 25 tháng 12",
