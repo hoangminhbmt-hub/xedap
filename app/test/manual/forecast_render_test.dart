@@ -30,7 +30,8 @@ void main() {
       await _font('MaterialIcons', ['materialicons-regular.otf']);
       await loadForecast(12.68, 108.04, useCache: false);
     });
-    t.view.physicalSize = const Size(1080, 2400);
+    final w = double.parse(Platform.environment['W'] ?? '360');
+    t.view.physicalSize = Size(w * 3, 2400);
     t.view.devicePixelRatio = 3;
     t.platformDispatcher.textScaleFactorTestValue = double.parse(Platform.environment['SCALE'] ?? '1');
     await t.pumpWidget(RepaintBoundary(

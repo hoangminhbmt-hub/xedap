@@ -9,6 +9,7 @@ import '../settings.dart';
 import '../weather.dart';
 import '../widgets.dart';
 import 'radar_screen.dart';
+import 'ride_time_box.dart';
 
 /// Màu theo mức: xanh tốt, vàng được, đỏ nên tránh
 Color levelColor(Level l) => switch (l) {
@@ -197,7 +198,11 @@ class _ForecastScreenState extends State<ForecastScreen> {
                         ),
                 ),
               )
-            : _body(fc),
+            // đổi giờ đạp -> chấm lại ngay
+            : ListenableBuilder(
+                listenable: AppSettings.i,
+                builder: (_, _) => _body(fc),
+              ),
       ),
     );
   }
@@ -215,8 +220,10 @@ class _ForecastScreenState extends State<ForecastScreen> {
         children: [
           if (next != null) _TopCard(next.$1, next.$2, now),
           const SizedBox(height: 8),
+          const RideTimeBox(compact: true),
+          const SizedBox(height: 6),
           const Text(
-            '7 ngày tới · giờ tốt nhất (chạm để xem từng giờ)',
+            '7 ngày tới (chạm để xem từng giờ)',
             style: TextStyle(fontSize: 12, color: Colors.white60),
           ),
           const SizedBox(height: 2),

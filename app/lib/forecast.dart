@@ -106,8 +106,9 @@ double hourScore(HourFc h) {
       s -= 1.5;
     }
   }
-  if (!h.light)
-    s -= 2.5; // trời tối: vẫn đạp được nếu có đèn, nhưng kém an toàn hơn
+  // trời tối: vẫn đạp được nếu có đèn, nhưng kém an toàn hơn.
+  // Trong giờ đạp quen của người dùng thì không trừ (họ quen đạp sớm, chỉ nhắc bật đèn).
+  if (!h.light && !RidePref.current.covers(h.t)) s -= 2.5;
   return s.clamp(0, 10).toDouble();
 }
 
@@ -174,19 +175,42 @@ String? mainProblem(HourFc h) {
 class RidePref {
   final int fromMin, toMin;
   const RidePref(this.fromMin, this.toMin);
-  static const presets = [
-    (RidePref(270, 420), 'Sáng sớm 4:30–7:00'),
-    (RidePref(360, 540), 'Sáng 6:00–9:00'),
-    (RidePref(960, 1110), 'Chiều 16:00–18:30'),
-    (RidePref(1110, 1230), 'Tối 18:30–20:30'),
-  ];
+
+  /// Giờ đạp đang dùng để chấm điểm (đặt từ Cài đặt khi mở app / đổi giờ / chạy nền)
+  static RidePref current = const RidePref(270, 420);
+
+  /// Giờ [t] (khung t..t+1h) có chạm khoảng giờ đạp không
+  bool covers(DateTime t) {
+    final a = t.hour * 60 + t.minute;
+    return a < toMin && a + 60 > fromMin;
+  }
+
+  String get text => '${fmtMin(fromMin)}–${fmtMin(toMin)}';
 }
+
+/// 270 -> "4:30"
+String fmtMin(int m) => '${m ~/ 60}:${two(m % 60)}';
 
 /// Khung giờ tốt nhất trong ngày: 2 giờ liền nhau (kéo dài tới 3 giờ nếu giờ sau cũng tốt),
 /// bắt đầu từ 4h tới 19h; khung trùng giờ đạp quen được cộng thêm 1 điểm khi so.
 /// [after]: bỏ các giờ đã qua (hôm nay).
 RideWindow? bestWindow(DayFc d, RidePref pref, {DateTime? after}) {
   final byHour = {for (final h in d.hours) h.t.hour: h};
+  // Đúng giờ đạp quen mà trời tốt thì đề xuất luôn khung đó
+  final day0 = DateTime(d.date.year, d.date.month, d.date.day);
+  final pFrom = day0.add(Duration(minutes: pref.fromMin));
+  final pTo = day0.add(Duration(minutes: pref.toMin));
+  final pHours = [
+    for (var hr = pref.fromMin ~/ 60; hr * 60 < pref.toMin; hr++) byHour[hr],
+  ];
+  if (pref.toMin > pref.fromMin &&
+      pHours.isNotEmpty &&
+      pHours.every((h) => h != null) &&
+      (after == null || !pFrom.isBefore(after))) {
+    final hs = pHours.cast<HourFc>();
+    final sc = hs.map((h) => h.score).reduce(min);
+    if (sc >= 6.5) return RideWindow(pFrom, pTo, sc, hs);
+  }
   RideWindow? best;
   var bestKey = -1.0;
   for (var s = 4; s <= 19; s++) {
@@ -475,17 +499,18 @@ String windowLine2(RideWindow w, DayFc d) {
   return parts.join(' · ');
 }
 
-/// Nội dung nhắc tối hôm trước
-String reminderText(DayFc tomorrow, RidePref pref) {
-  final w = bestWindow(tomorrow, pref);
+/// Nội dung nhắc: cho ngày mai (nhắc buổi tối) hoặc hôm nay ([today], nhắc trước giờ đạp)
+String reminderText(DayFc day, RidePref pref, {bool today = false}) {
+  final w = bestWindow(day, pref);
   if (w == null || w.score < 5) {
-    return 'Ngày mai ${dayProblem(tomorrow)}, nên nghỉ hoặc tập trong nhà.';
+    return '${today ? 'Hôm nay' : 'Ngày mai'} ${dayProblem(day)}, nên nghỉ hoặc tập trong nhà.';
   }
+  final suf = today ? 'nay' : 'mai';
   final part = w.from.hour < 11
-      ? 'Sáng mai'
+      ? 'Sáng $suf'
       : w.from.hour < 18
-      ? 'Chiều mai'
-      : 'Tối mai';
+      ? 'Chiều $suf'
+      : 'Tối $suf';
   return '$part ${hm(w.from)}–${hm(w.to)} ${levelText(levelOf(w.score)).toLowerCase()}: '
       '${windowLine1(w)}.';
 }

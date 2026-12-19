@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import '../guard.dart';
 import '../maintenance.dart';
 import '../models.dart';
-import '../forecast.dart';
-import '../forecast_reminder.dart';
 import '../settings.dart';
 import '../sharing.dart';
 import '../storage.dart';
@@ -12,6 +10,7 @@ import '../tracker.dart';
 import '../voice.dart';
 import '../widgets.dart';
 import 'maintenance_screen.dart';
+import 'ride_time_box.dart';
 import 'summary_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -124,36 +123,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onChanged: (v) => s.update((x) => x.weight = v),
               ),
               _head('Dự báo đạp xe'),
-              ListTile(
-                title: const Text('Giờ đạp quen'),
-                subtitle: const Text('Dự báo ưu tiên tìm khung giờ đẹp trong khoảng này'),
-                trailing: DropdownButton<int>(
-                  value: RidePref.presets.indexWhere(
-                          (p) => p.$1.fromMin == s.rideFrom && p.$1.toMin == s.rideTo)
-                      .clamp(0, RidePref.presets.length - 1),
-                  items: [
-                    for (var i = 0; i < RidePref.presets.length; i++)
-                      DropdownMenuItem(value: i, child: Text(RidePref.presets[i].$2)),
-                  ],
-                  onChanged: (i) {
-                    if (i == null) return;
-                    final p = RidePref.presets[i].$1;
-                    s.update((x) {
-                      x.rideFrom = p.fromMin;
-                      x.rideTo = p.toMin;
-                    });
-                  },
-                ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: RideTimeBox(),
               ),
-              SwitchListTile(
-                title: const Text('Nhắc lúc 20:00 tối hôm trước'),
-                subtitle: const Text('Báo giờ đạp đẹp trời của ngày mai, hoặc báo nên nghỉ nếu mưa'),
-                value: s.fcNotify,
-                onChanged: (v) async {
-                  s.update((x) => x.fcNotify = v);
-                  if (v) await askNotificationPermission();
-                  await scheduleEveningReminder();
-                },
+              const ListTile(
+                dense: true,
+                subtitle: Text(
+                  'Nhắc trước giờ đạp (vd 4:00) thì báo cho hôm đó; nhắc sau giờ đạp (vd 20:00) '
+                  'thì báo cho ngày mai. Trong giờ đạp, trời tối không bị trừ điểm – chỉ nhắc bật đèn.',
+                ),
               ),
               _head('Thông báo bằng giọng nói'),
               SwitchListTile(

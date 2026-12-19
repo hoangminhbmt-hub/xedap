@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'forecast.dart' show RidePref;
+
 import 'models.dart';
 
 class AppSettings extends ChangeNotifier {
@@ -33,14 +35,18 @@ class AppSettings extends ChangeNotifier {
   // Dự báo đạp xe: giờ đạp quen (phút trong ngày) và nhắc tối hôm trước lúc 20:00
   int rideFrom = 270, rideTo = 420;
   bool fcNotify = true;
-  int get placeVoice => mode == VehicleMode.bike ? placeVoiceBike : placeVoiceMoto;
-  set placeVoice(int v) => mode == VehicleMode.bike ? placeVoiceBike = v : placeVoiceMoto = v;
+  int fcAt = 1200; // giờ nhắc (phút trong ngày)
+  int get placeVoice =>
+      mode == VehicleMode.bike ? placeVoiceBike : placeVoiceMoto;
+  set placeVoice(int v) =>
+      mode == VehicleMode.bike ? placeVoiceBike = v : placeVoiceMoto = v;
 
   /// Ngưỡng va chạm (g) theo độ nhạy
   double get crashG => const [5.0, 4.0, 3.0][crashSens.clamp(0, 2)];
 
   double get limit => mode == VehicleMode.bike ? bikeLimit : motoLimit;
-  set limit(double v) => mode == VehicleMode.bike ? bikeLimit = v : motoLimit = v;
+  set limit(double v) =>
+      mode == VehicleMode.bike ? bikeLimit = v : motoLimit = v;
 
   /// Tốc độ (km/h) dưới mức này thì coi là đang dừng.
   double get stopKmh => mode == VehicleMode.bike ? 3 : 5;
@@ -70,11 +76,14 @@ class AppSettings extends ChangeNotifier {
       rideFrom = p.getInt('rideFrom') ?? rideFrom;
       rideTo = p.getInt('rideTo') ?? rideTo;
       fcNotify = p.getBool('fcNotify') ?? fcNotify;
+      fcAt = p.getInt('fcAt') ?? fcAt;
+      RidePref.current = RidePref(rideFrom, rideTo);
     } catch (_) {}
   }
 
   void update(void Function(AppSettings s) f) {
     f(this);
+    RidePref.current = RidePref(rideFrom, rideTo);
     final p = _p;
     if (p != null) {
       p.setInt('mode', mode.index);
@@ -99,6 +108,7 @@ class AppSettings extends ChangeNotifier {
       p.setInt('rideFrom', rideFrom);
       p.setInt('rideTo', rideTo);
       p.setBool('fcNotify', fcNotify);
+      p.setInt('fcAt', fcAt);
     }
     notifyListeners();
   }

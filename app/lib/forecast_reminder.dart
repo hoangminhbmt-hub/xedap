@@ -6,7 +6,7 @@ import 'package:workmanager/workmanager.dart';
 
 import 'forecast.dart';
 
-/// Nhắc tối hôm trước (20:00): "Sáng mai 6:00–8:00 rất tốt…".
+/// Nhắc theo giờ người dùng chọn (mặc định 20:00 tối hôm trước): "Sáng mai 6:00–8:00 rất tốt…".
 /// Chạy nền bằng WorkManager (máy có thể chạy trễ ít phút khi tiết kiệm pin);
 /// quá 23h mới chạy thì bỏ, khỏi báo nửa đêm.
 const _task = 'du_bao_toi';
@@ -48,7 +48,9 @@ Future<void> scheduleEveningReminder() async {
     return;
   }
   final now = DateTime.now();
-  var at = DateTime(now.year, now.month, now.day, 20);
+  final m =
+      p.getInt('fcAt') ?? 1200; // giờ nhắc (phút trong ngày), mặc định 20:00
+  var at = DateTime(now.year, now.month, now.day, m ~/ 60, m % 60);
   if (!at.isAfter(now.add(const Duration(minutes: 5))))
     at = at.add(const Duration(days: 1));
   await Workmanager().registerOneOffTask(
@@ -85,17 +87,24 @@ Future<FlutterLocalNotificationsPlugin> _plugin() async {
 
 Future<void> runEveningReminder() async {
   final now = DateTime.now();
-  if (now.hour < 19 || now.hour >= 23) return;
   final p = await SharedPreferences.getInstance();
   if (!(p.getBool('fcNotify') ?? true)) return;
+  // chỉ báo quanh giờ đã hẹn (máy tiết kiệm pin có thể chạy trễ); trễ quá 3 giờ thì bỏ
+  final at = p.getInt('fcAt') ?? 1200;
+  final nowM = now.hour * 60 + now.minute;
+  if (nowM < at - 10 || nowM > at + 180) return;
+  final pref = RidePref(p.getInt('rideFrom') ?? 270, p.getInt('rideTo') ?? 420);
+  RidePref.current = pref;
+  // nhắc trước giờ đạp trong ngày -> báo cho hôm nay; sau giờ đạp -> báo cho ngày mai
+  final forToday = at < pref.fromMin;
   final today = '${now.year}-${now.month}-${now.day}';
-  if (p.getString('fcNotified') == today) return; // mỗi tối một lần
+  if (p.getString('fcNotified') == today) return; // mỗi ngày một lần
   // vị trí: nơi xem dự báo gần nhất (chạy nền không lấy GPS)
   final old = await cachedForecast();
   if (old == null) return;
   final fc = await loadForecast(old.lat, old.lng);
   if (fc == null) return;
-  final tmr = now.add(const Duration(days: 1));
+  final tmr = forToday ? now : now.add(const Duration(days: 1));
   final day = fc.days.where(
     (d) =>
         d.date.year == tmr.year &&
@@ -103,12 +112,11 @@ Future<void> runEveningReminder() async {
         d.date.day == tmr.day,
   );
   if (day.isEmpty) return;
-  final pref = RidePref(p.getInt('rideFrom') ?? 270, p.getInt('rideTo') ?? 420);
-  final text = reminderText(day.first, pref);
+  final text = reminderText(day.first, pref, today: forToday);
   final n = await _plugin();
   await n.show(
     id: 7301,
-    title: 'Dự báo đạp xe ngày mai',
+    title: forToday ? 'Dự báo đạp xe hôm nay' : 'Dự báo đạp xe ngày mai',
     body: text,
     notificationDetails: NotificationDetails(
       android: AndroidNotificationDetails(

@@ -36,15 +36,21 @@ void main() {
     expect(levelOf(h(13, temp: 31, feels: 36, uv: 9).score), Level.bad);
     expect(levelOf(h(6, code: 95, pop: 60).score), Level.bad);
     expect(levelOf(h(6, pop: 55).score), Level.good);
+    RidePref.current = const RidePref(960, 1110); // giờ đạp buổi chiều
     expect(h(5, light: false).score, lessThan(h(6).score));
+    RidePref.current = const RidePref(270, 420); // đạp 4:30–7:00: tối lúc 5h không bị trừ
+    expect(h(5, light: false).score, h(6).score);
     expect(mainProblem(h(6, rain: 1.5, pop: 80)), 'mưa');
     expect(mainProblem(h(13, feels: 36)), 'nắng nóng');
   });
 
   test('chọn khung giờ: ưu tiên giờ đạp quen khi trời đều tốt', () {
     final d = day([for (var i = 0; i < 24; i++) h(i, light: i >= 6 && i <= 17)]);
+    RidePref.current = const RidePref(270, 420);
     final w = bestWindow(d, const RidePref(270, 420))!;
-    expect(w.from.hour, inInclusiveRange(5, 6)); // sáng sớm, không phải trưa
+    expect(hm(w.from), '4:30'); // đúng giờ đạp quen, dù trời còn tối
+    expect(hm(w.to), '7:00');
+    expect(windowLine2(w, d), contains('bật đèn'));
   });
 
   test('sáng mưa thì dời sang chiều', () {
@@ -55,6 +61,17 @@ void main() {
     final w = bestWindow(d, const RidePref(270, 420))!;
     expect(w.from.hour, greaterThanOrEqualTo(12));
     expect(levelOf(w.score), isNot(Level.bad));
+  });
+
+  test('giờ đạp quen bị mưa thì tìm giờ khác', () {
+    RidePref.current = const RidePref(270, 420);
+    final d = day([
+      for (var i = 0; i < 24; i++)
+        i < 8 ? h(i, rain: 2, pop: 90, light: i >= 6) : h(i, light: i <= 17),
+    ]);
+    final w = bestWindow(d, const RidePref(270, 420))!;
+    expect(w.from.hour, greaterThanOrEqualTo(8));
+    expect(reminderText(d, const RidePref(270, 420), today: true), startsWith('Sáng nay'));
   });
 
   test('mưa cả ngày: nhắc nghỉ', () {
