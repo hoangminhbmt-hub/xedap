@@ -855,7 +855,7 @@ class _MapCard extends StatelessWidget {
                 // mũi tên chiều đi (dưới nhãn)
                 RouteArrowLayer(pts,
                     meters: r.distanceM,
-                    size: 4.5 * k,
+                    size: 5.8 * k,
                     avoid: [pts.first, pts.last, for (final l in labels) l.pos]),
                 MapLabelLayer(labels,
                     size: LabelSize.hd,

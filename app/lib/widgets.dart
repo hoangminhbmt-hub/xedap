@@ -340,7 +340,7 @@ class RoutePainter extends CustomPainter {
       meters += const Distance().as(LengthUnit.Meter, pts[i - 1], pts[i]);
     }
     final proj = [for (var i = 0; i < pts.length; i++) at(i)];
-    paintArrows(canvas, proj, arrowCount(meters), 4.5, avoid: [
+    paintArrows(canvas, proj, arrowCount(meters), 5.8, avoid: [
       proj.first,
       proj.last,
       for (final l in labels)
@@ -544,7 +544,7 @@ void paintLabels(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
 double fontFor(MapLabel l, LabelSize size) => l.kind == LabelKind.seg
     ? size.font * size.segScale
     : !size.boxed && l.kind != LabelKind.mid && l.kind != LabelKind.poi
-        ? size.font * 1.5
+        ? size.font * max(1.5, size.segScale) // ngang cỡ tên đường trong nhãn km
         : size.font;
 
 /// Chữ nhãn km đoạn: tên đường trắng, số km cam đậm
