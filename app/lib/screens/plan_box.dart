@@ -145,7 +145,39 @@ class _PlanSheetState extends State<_PlanSheet> {
   late String? planDate = s.planDate, remindDate = s.remindDate;
   late int from = s.rideFrom, to = s.rideTo, at = s.fcAt;
   late bool notify = s.fcNotify, prevDay = s.fcPrevDay;
-  String? _err;
+  String? _err, _log, _testMsg;
+  bool _testing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    lastReminderLog().then((v) {
+      if (mounted) setState(() => _log = v);
+    });
+  }
+
+  /// Thử nhắc ngay cho buổi đạp theo lựa chọn đang có trên bảng
+  Future<void> _test() async {
+    setState(() {
+      _testing = true;
+      _testMsg = null;
+    });
+    final pd = parseDay(planDate);
+    final rideDay =
+        pd ?? (prevDay ? _today.add(const Duration(days: 1)) : _today);
+    final r = await testReminder(rideDay, RidePref(from, to));
+    final log = await lastReminderLog();
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _testMsg = r.startsWith('đã báo')
+          ? 'Đã gửi thông báo thử. Không nghe chuông / giọng đọc thì xem: '
+                'Cài đặt điện thoại › Ứng dụng › Hành Trình › Thông báo (bật), '
+                'và tắt chế độ im lặng.'
+          : 'Chưa báo được: $r.';
+      _log = log;
+    });
+  }
 
   DateTime get _today {
     final n = DateTime.now();
@@ -520,6 +552,42 @@ class _PlanSheetState extends State<_PlanSheet> {
                       child: Text(
                         _explain(),
                         style: const TextStyle(fontSize: 16),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 52,
+                      child: FilledButton.tonalIcon(
+                        onPressed: _testing ? null : _test,
+                        icon: _testing
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.notifications_active),
+                        label: const Text(
+                          'Thử nhắc ngay',
+                          style: TextStyle(fontSize: 18),
+                        ),
+                      ),
+                    ),
+                    if (_testMsg != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          _testMsg!,
+                          style: const TextStyle(fontSize: 15),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Lần nhắc gần nhất: ${_log ?? 'chưa có'}',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Colors.white60,
                       ),
                     ),
                   ],

@@ -41,6 +41,7 @@ class AppSettings extends ChangeNotifier {
   // Có hẹn: remindDate = ngày nhắc (từ hôm nay tới ngày đạp).
   String? planDate, remindDate;
   bool fcPrevDay = true;
+  bool fcVoice = true; // đọc to lời nhắc dự báo
   int get placeVoice =>
       mode == VehicleMode.bike ? placeVoiceBike : placeVoiceMoto;
   set placeVoice(int v) =>
@@ -84,6 +85,7 @@ class AppSettings extends ChangeNotifier {
       fcAt = p.getInt('fcAt') ?? fcAt;
       // bản cũ: nhắc trước giờ đạp nghĩa là nhắc cùng ngày
       fcPrevDay = p.getBool('fcPrevDay') ?? (fcAt >= rideFrom);
+      fcVoice = p.getBool('fcVoice') ?? fcVoice;
       planDate = p.getString('planDate');
       remindDate = p.getString('remindDate');
       _expirePlan();
@@ -140,6 +142,7 @@ class AppSettings extends ChangeNotifier {
       p.setBool('fcNotify', fcNotify);
       p.setInt('fcAt', fcAt);
       p.setBool('fcPrevDay', fcPrevDay);
+      p.setBool('fcVoice', fcVoice);
       planDate == null
           ? p.remove('planDate')
           : p.setString('planDate', planDate!);

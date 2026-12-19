@@ -24,7 +24,8 @@ Future<void> shutdownApp({bool sleepBike = false}) async {
   if (sleepBike && g.linked) await g.sleepBike();
   if (g.running) await g.stop();
   await Voice.say(
-    'Đã tắt hẳn Hành Trình. Ứng dụng không còn chạy nền.',
+    'Đã tắt hẳn Hành Trình. Ứng dụng không còn chạy nền. '
+    'Lời nhắc dự báo đạp xe vẫn báo đúng giờ.',
     force: true,
   );
   await Future.delayed(const Duration(milliseconds: 3800)); // chờ đọc xong

@@ -53,8 +53,8 @@ void main() {
       }
     }
     if (sheet == 'plan3') {
-      // lịch hằng ngày: cuộn xuống bước 3
-      await t.drag(find.text('1. Ngày đạp'), const Offset(0, -900));
+      // lịch hằng ngày: cuộn xuống cuối bảng
+      await t.drag(find.text('1. Ngày đạp'), const Offset(0, -2000));
       for (var k = 0; k < 4; k++) {
         await t.pump(const Duration(milliseconds: 100));
       }

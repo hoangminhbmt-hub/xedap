@@ -154,4 +154,12 @@ void main() {
       expect(p.next(DateTime(2026, 12, 20, 21)), isNull); // đã nhắc xong
     });
   });
+
+  test('câu đọc tiếng Việt', () {
+    expect(
+      toSpeech('Dự báo buổi đạp T6 25/12, 4:30–7:00. Rất tốt: 21–23° · gió ĐB 10 km/h · mưa 5%.'),
+      'Dự báo buổi đạp thứ Sáu ngày 25 tháng 12, 4 giờ 30 đến 7 giờ. '
+      'Rất tốt: 21 đến 23 độ, gió Đông Bắc 10 ki lô mét giờ, mưa 5 phần trăm.',
+    );
+  });
 }

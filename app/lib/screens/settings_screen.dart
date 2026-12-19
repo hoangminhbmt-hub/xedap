@@ -127,6 +127,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
                 child: PlanBox(),
               ),
+              SwitchListTile(
+                title: const Text('Đọc to lời nhắc dự báo'),
+                subtitle: const Text(
+                  'Đến giờ nhắc: chuông + đọc bằng giọng tiếng Việt (theo âm lượng loa)',
+                ),
+                value: s.fcVoice,
+                onChanged: (v) => s.update((x) => x.fcVoice = v),
+              ),
               const ListTile(
                 dense: true,
                 subtitle: Text(
