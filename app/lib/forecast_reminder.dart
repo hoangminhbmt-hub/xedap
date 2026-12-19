@@ -41,22 +41,92 @@ Future<void> initForecastReminder() async {
   } catch (_) {}
 }
 
+/// Lịch nhắc đọc từ máy (dùng được cả khi chạy nền)
+class RemindPlan {
+  final bool on, prevDay;
+  final int at, rideFrom, rideTo;
+  final DateTime? planDate, remindDate;
+  const RemindPlan({
+    required this.on,
+    required this.prevDay,
+    required this.at,
+    required this.rideFrom,
+    required this.rideTo,
+    this.planDate,
+    this.remindDate,
+  });
+
+  static RemindPlan read(SharedPreferences p, [DateTime? now]) {
+    final at = p.getInt('fcAt') ?? 1200, from = p.getInt('rideFrom') ?? 270;
+    final to = p.getInt('rideTo') ?? 420;
+    var pd = parseDay(p.getString('planDate'));
+    // buổi hẹn đã qua -> về hằng ngày (kể cả khi không mở app)
+    if (pd != null &&
+        (now ?? DateTime.now()).isAfter(pd.add(Duration(minutes: to)))) {
+      pd = null;
+    }
+    return RemindPlan(
+      on: p.getBool('fcNotify') ?? true,
+      prevDay: p.getBool('fcPrevDay') ?? (at >= from),
+      at: at,
+      rideFrom: from,
+      rideTo: to,
+      planDate: pd,
+      remindDate: pd == null ? null : parseDay(p.getString('remindDate')),
+    );
+  }
+
+  /// Lần nhắc tới sau [now]: (lúc nhắc, ngày đạp được báo); không có -> null
+  (DateTime, DateTime)? next(DateTime now) {
+    if (!on) return null;
+    final today = DateTime(now.year, now.month, now.day);
+    DateTime at0(DateTime d) => d.add(Duration(minutes: at));
+    final pd = planDate, rd = remindDate;
+    if (pd != null) {
+      if (rd == null) return null;
+      final t = at0(rd);
+      return t.isAfter(now) ? (t, pd) : null;
+    }
+    var t = at0(today);
+    if (!t.isAfter(now)) t = at0(today.add(const Duration(days: 1)));
+    final d = DateTime(t.year, t.month, t.day);
+    return (t, prevDay ? d.add(const Duration(days: 1)) : d);
+  }
+
+  /// Ngày đạp cần báo nếu nhắc chạy lúc [now] (trễ tối đa 3 giờ); không phải lúc -> null
+  DateTime? dueNow(DateTime now) {
+    if (!on) return null;
+    final today = DateTime(now.year, now.month, now.day);
+    final m = now.hour * 60 + now.minute;
+    if (m < at - 10 || m > at + 180) return null;
+    final pd = planDate;
+    if (pd != null) return remindDate == today ? pd : null;
+    return prevDay ? today.add(const Duration(days: 1)) : today;
+  }
+}
+
 Future<void> scheduleEveningReminder() async {
   final p = await SharedPreferences.getInstance();
-  if (!(p.getBool('fcNotify') ?? true)) {
+  final plan = RemindPlan.read(p);
+  final now = DateTime.now();
+  final nx = plan.next(now);
+  DateTime when;
+  if (nx != null) {
+    // chạy sớm 2 phút cho kịp; dueNow vẫn nhận (±10 phút)
+    when = nx.$1.subtract(const Duration(minutes: 2));
+  } else if (plan.on && plan.planDate != null) {
+    // đã nhắc buổi hẹn: thức dậy sau buổi đạp để quay về nhắc hằng ngày
+    when = plan.planDate!.add(Duration(minutes: plan.rideTo + 1));
+  } else {
     await Workmanager().cancelByUniqueName(_task);
     return;
   }
-  final now = DateTime.now();
-  final m =
-      p.getInt('fcAt') ?? 1200; // giờ nhắc (phút trong ngày), mặc định 20:00
-  var at = DateTime(now.year, now.month, now.day, m ~/ 60, m % 60);
-  if (!at.isAfter(now.add(const Duration(minutes: 5))))
-    at = at.add(const Duration(days: 1));
+  var delay = when.difference(now);
+  if (delay.isNegative) delay = Duration.zero;
   await Workmanager().registerOneOffTask(
     _task,
     _task,
-    initialDelay: at.difference(now),
+    initialDelay: delay,
     existingWorkPolicy: ExistingWorkPolicy.replace,
     constraints: Constraints(networkType: NetworkType.connected),
   );
@@ -88,44 +158,34 @@ Future<FlutterLocalNotificationsPlugin> _plugin() async {
 Future<void> runEveningReminder() async {
   final now = DateTime.now();
   final p = await SharedPreferences.getInstance();
-  if (!(p.getBool('fcNotify') ?? true)) return;
-  // chỉ báo quanh giờ đã hẹn (máy tiết kiệm pin có thể chạy trễ); trễ quá 3 giờ thì bỏ
-  final at = p.getInt('fcAt') ?? 1200;
-  final nowM = now.hour * 60 + now.minute;
-  if (nowM < at - 10 || nowM > at + 180) return;
-  final pref = RidePref(p.getInt('rideFrom') ?? 270, p.getInt('rideTo') ?? 420);
+  final plan = RemindPlan.read(p);
+  final rideDay = plan.dueNow(now);
+  if (rideDay == null) return;
+  final key = dayKey(now);
+  if (p.getString('fcNotified') == key) return; // mỗi ngày một lần
+  final pref = RidePref(plan.rideFrom, plan.rideTo);
   RidePref.current = pref;
-  // nhắc trước giờ đạp trong ngày -> báo cho hôm nay; sau giờ đạp -> báo cho ngày mai
-  final forToday = at < pref.fromMin;
-  final today = '${now.year}-${now.month}-${now.day}';
-  if (p.getString('fcNotified') == today) return; // mỗi ngày một lần
   // vị trí: nơi xem dự báo gần nhất (chạy nền không lấy GPS)
   final old = await cachedForecast();
   if (old == null) return;
   final fc = await loadForecast(old.lat, old.lng);
   if (fc == null) return;
-  final tmr = forToday ? now : now.add(const Duration(days: 1));
-  final day = fc.days.where(
-    (d) =>
-        d.date.year == tmr.year &&
-        d.date.month == tmr.month &&
-        d.date.day == tmr.day,
-  );
+  final day = fc.days.where((d) => dayKey(d.date) == dayKey(rideDay));
   if (day.isEmpty) return;
-  final text = reminderText(day.first, pref, today: forToday);
+  final (title, body) = planMessage(fc, day.first, pref);
   final n = await _plugin();
   await n.show(
     id: 7301,
-    title: forToday ? 'Dự báo đạp xe hôm nay' : 'Dự báo đạp xe ngày mai',
-    body: text,
+    title: title,
+    body: body,
     notificationDetails: NotificationDetails(
       android: AndroidNotificationDetails(
         _channel.channelId,
         _channel.channelName,
         channelDescription: _channel.channelDescription,
-        styleInformation: BigTextStyleInformation(text),
+        styleInformation: BigTextStyleInformation(body),
       ),
     ),
   );
-  await p.setString('fcNotified', today);
+  await p.setString('fcNotified', key);
 }

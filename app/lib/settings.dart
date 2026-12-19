@@ -36,6 +36,11 @@ class AppSettings extends ChangeNotifier {
   int rideFrom = 270, rideTo = 420;
   bool fcNotify = true;
   int fcAt = 1200; // giờ nhắc (phút trong ngày)
+  // Lịch đạp: planDate = ngày hẹn đạp ("2026-12-21"), null = hằng ngày.
+  // Hằng ngày: fcPrevDay = nhắc tối hôm trước (false = sáng cùng ngày, trước giờ đạp).
+  // Có hẹn: remindDate = ngày nhắc (từ hôm nay tới ngày đạp).
+  String? planDate, remindDate;
+  bool fcPrevDay = true;
   int get placeVoice =>
       mode == VehicleMode.bike ? placeVoiceBike : placeVoiceMoto;
   set placeVoice(int v) =>
@@ -77,8 +82,33 @@ class AppSettings extends ChangeNotifier {
       rideTo = p.getInt('rideTo') ?? rideTo;
       fcNotify = p.getBool('fcNotify') ?? fcNotify;
       fcAt = p.getInt('fcAt') ?? fcAt;
+      // bản cũ: nhắc trước giờ đạp nghĩa là nhắc cùng ngày
+      fcPrevDay = p.getBool('fcPrevDay') ?? (fcAt >= rideFrom);
+      planDate = p.getString('planDate');
+      remindDate = p.getString('remindDate');
+      _expirePlan();
       RidePref.current = RidePref(rideFrom, rideTo);
     } catch (_) {}
+  }
+
+  /// Buổi hẹn đã qua (quá giờ đạp xong) -> về hằng ngày
+  void _expirePlan() {
+    final d = planDate == null ? null : DateTime.tryParse(planDate!);
+    if (d == null) return;
+    final end = d.add(Duration(minutes: rideTo));
+    if (DateTime.now().isAfter(end)) {
+      planDate = null;
+      remindDate = null;
+      _p?.remove('planDate');
+      _p?.remove('remindDate');
+    }
+  }
+
+  /// Gọi khi mở màn Dự báo / Cài đặt: buổi hẹn đã qua thì về hằng ngày
+  void refreshPlan() {
+    final had = planDate;
+    _expirePlan();
+    if (had != planDate) notifyListeners();
   }
 
   void update(void Function(AppSettings s) f) {
@@ -109,6 +139,13 @@ class AppSettings extends ChangeNotifier {
       p.setInt('rideTo', rideTo);
       p.setBool('fcNotify', fcNotify);
       p.setInt('fcAt', fcAt);
+      p.setBool('fcPrevDay', fcPrevDay);
+      planDate == null
+          ? p.remove('planDate')
+          : p.setString('planDate', planDate!);
+      remindDate == null
+          ? p.remove('remindDate')
+          : p.setString('remindDate', remindDate!);
     }
     notifyListeners();
   }

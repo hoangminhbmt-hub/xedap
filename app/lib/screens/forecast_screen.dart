@@ -9,7 +9,7 @@ import '../settings.dart';
 import '../weather.dart';
 import '../widgets.dart';
 import 'radar_screen.dart';
-import 'ride_time_box.dart';
+import 'plan_box.dart';
 
 /// Màu theo mức: xanh tốt, vàng được, đỏ nên tránh
 Color levelColor(Level l) => switch (l) {
@@ -50,6 +50,7 @@ class _ForecastScreenState extends State<ForecastScreen> {
   @override
   void initState() {
     super.initState();
+    AppSettings.i.refreshPlan(); // buổi hẹn đã qua -> về hằng ngày
     _load(ask: false);
   }
 
@@ -220,7 +221,7 @@ class _ForecastScreenState extends State<ForecastScreen> {
         children: [
           if (next != null) _TopCard(next.$1, next.$2, now),
           const SizedBox(height: 8),
-          const RideTimeBox(compact: true),
+          PlanBox(fc: fc),
           const SizedBox(height: 6),
           const Text(
             '7 ngày tới (chạm để xem từng giờ)',

@@ -46,6 +46,22 @@ void main() {
     final sheet = Platform.environment['SHEET'];
     if (sheet == 'day') await t.tap(find.text('T2 21/12'));
     if (sheet == 'long') await t.tap(find.text('16 ngày'));
+    if (sheet == 'plan' || sheet == 'plan2') {
+      await t.tap(find.byIcon(Icons.edit_calendar));
+      for (var k = 0; k < 6; k++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+    if (sheet == 'plan2') {
+      // chọn ngày thứ 3 trong danh sách rồi cuộn xuống bước 2–3
+      await t.tap(find.textContaining('/12').at(2));
+      await t.pump();
+      await t.drag(find.text('1. Ngày đạp'), const Offset(0, -900));
+      if (Platform.environment['SAVE'] != null) await t.tap(find.text('Lưu'));
+      for (var k = 0; k < 6; k++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
     for (var k = 0; k < 10; k++) {
       await t.pump(const Duration(milliseconds: 100));
     }

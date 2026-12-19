@@ -194,22 +194,34 @@ String fmtMin(int m) => '${m ~/ 60}:${two(m % 60)}';
 /// Khung giờ tốt nhất trong ngày: 2 giờ liền nhau (kéo dài tới 3 giờ nếu giờ sau cũng tốt),
 /// bắt đầu từ 4h tới 19h; khung trùng giờ đạp quen được cộng thêm 1 điểm khi so.
 /// [after]: bỏ các giờ đã qua (hôm nay).
+/// Đúng khung giờ đạp quen của ngày [d] (điểm = giờ kém nhất); thiếu dữ liệu -> null
+RideWindow? prefWindow(DayFc d, RidePref pref) {
+  if (pref.toMin <= pref.fromMin) return null;
+  final byHour = {for (final h in d.hours) h.t.hour: h};
+  final day0 = DateTime(d.date.year, d.date.month, d.date.day);
+  final hs = <HourFc>[];
+  for (var hr = pref.fromMin ~/ 60; hr * 60 < pref.toMin; hr++) {
+    final h = byHour[hr];
+    if (h == null) return null;
+    hs.add(h);
+  }
+  if (hs.isEmpty) return null;
+  return RideWindow(
+    day0.add(Duration(minutes: pref.fromMin)),
+    day0.add(Duration(minutes: pref.toMin)),
+    hs.map((h) => h.score).reduce(min),
+    hs,
+  );
+}
+
 RideWindow? bestWindow(DayFc d, RidePref pref, {DateTime? after}) {
   final byHour = {for (final h in d.hours) h.t.hour: h};
   // Đúng giờ đạp quen mà trời tốt thì đề xuất luôn khung đó
-  final day0 = DateTime(d.date.year, d.date.month, d.date.day);
-  final pFrom = day0.add(Duration(minutes: pref.fromMin));
-  final pTo = day0.add(Duration(minutes: pref.toMin));
-  final pHours = [
-    for (var hr = pref.fromMin ~/ 60; hr * 60 < pref.toMin; hr++) byHour[hr],
-  ];
-  if (pref.toMin > pref.fromMin &&
-      pHours.isNotEmpty &&
-      pHours.every((h) => h != null) &&
-      (after == null || !pFrom.isBefore(after))) {
-    final hs = pHours.cast<HourFc>();
-    final sc = hs.map((h) => h.score).reduce(min);
-    if (sc >= 6.5) return RideWindow(pFrom, pTo, sc, hs);
+  final pw = prefWindow(d, pref);
+  if (pw != null &&
+      pw.score >= 6.5 &&
+      (after == null || !pw.from.isBefore(after))) {
+    return pw;
   }
   RideWindow? best;
   var bestKey = -1.0;
@@ -499,18 +511,49 @@ String windowLine2(RideWindow w, DayFc d) {
   return parts.join(' · ');
 }
 
-/// Nội dung nhắc: cho ngày mai (nhắc buổi tối) hoặc hôm nay ([today], nhắc trước giờ đạp)
-String reminderText(DayFc day, RidePref pref, {bool today = false}) {
-  final w = bestWindow(day, pref);
-  if (w == null || w.score < 5) {
-    return '${today ? 'Hôm nay' : 'Ngày mai'} ${dayProblem(day)}, nên nghỉ hoặc tập trong nhà.';
+/// Lời nhắc cho buổi đạp ngày [d], giờ [pref]: (tiêu đề, nội dung).
+/// Buổi đó xấu thì gợi ý giờ khác trong ngày, hoặc ngày gần đó đẹp hơn.
+(String, String) planMessage(Forecast fc, DayFc d, RidePref pref) {
+  final title = 'Dự báo buổi đạp ${dayShort(d.date)}, ${pref.text}';
+  final w = prefWindow(d, pref);
+  if (w != null && w.score >= 6.5) {
+    final dark = w.hours.any((h) => !h.light);
+    return (
+      title,
+      '${levelText(levelOf(w.score))}: ${windowLine1(w)}.'
+          '${dark ? ' Trời còn tối – nhớ bật đèn.' : ''}',
+    );
   }
-  final suf = today ? 'nay' : 'mai';
-  final part = w.from.hour < 11
-      ? 'Sáng $suf'
-      : w.from.hour < 18
-      ? 'Chiều $suf'
-      : 'Tối $suf';
-  return '$part ${hm(w.from)}–${hm(w.to)} ${levelText(levelOf(w.score)).toLowerCase()}: '
-      '${windowLine1(w)}.';
+  // vấn đề chính của giờ đó
+  String? prob;
+  if (w != null) {
+    final worst = w.hours.reduce((a, b) => a.score <= b.score ? a : b);
+    prob = mainProblem(worst);
+  }
+  prob ??= dayProblem(d);
+  final head = '${levelText(levelOf(w?.score ?? 0))} – giờ đó $prob.';
+  final alt = bestWindow(d, pref);
+  if (alt != null && alt.score >= 6.5) {
+    return (
+      title,
+      '$head Trong ngày nên đạp ${hm(alt.from)}–${hm(alt.to)} '
+          '(${levelText(levelOf(alt.score)).toLowerCase()}): ${windowLine1(alt)}.',
+    );
+  }
+  final k = fc.days.indexWhere((x) => x.date == d.date);
+  for (var j = k + 1; k >= 0 && j < fc.days.length && j <= k + 3; j++) {
+    final pw = prefWindow(fc.days[j], pref);
+    if (pw != null && pw.score >= 6.5) {
+      return (
+        title,
+        '$head ${dayShort(fc.days[j].date)} ${pref.text} '
+            '${levelText(levelOf(pw.score)).toLowerCase()} hơn: ${windowLine1(pw)}.',
+      );
+    }
+  }
+  return (title, '$head Nên nghỉ hoặc tập trong nhà.');
 }
+
+/// "2026-12-21" <-> DateTime
+String dayKey(DateTime d) => '${d.year}-${two(d.month)}-${two(d.day)}';
+DateTime? parseDay(String? s) => s == null ? null : DateTime.tryParse(s);

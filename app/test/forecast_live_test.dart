@@ -16,7 +16,7 @@ void main() {
           '${w == null ? '-' : '${hm(w.from)}–${hm(w.to)} ${levelText(levelOf(w.score))} ${w.score.toStringAsFixed(1)} | ${windowLine1(w)} | ${windowLine2(w, d)}'}'
           '${w == null || w.score < 5 ? ' (${dayProblem(d)})' : ''}');
     }
-    print(reminderText(f.days[1], const RidePref(270, 420)));
+    print(planMessage(f, f.days[3], const RidePref(270, 420)));
     expect(f.days.length, greaterThanOrEqualTo(14));
   });
 }

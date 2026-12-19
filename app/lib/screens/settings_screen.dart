@@ -10,7 +10,7 @@ import '../tracker.dart';
 import '../voice.dart';
 import '../widgets.dart';
 import 'maintenance_screen.dart';
-import 'ride_time_box.dart';
+import 'plan_box.dart';
 import 'summary_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -125,13 +125,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _head('Dự báo đạp xe'),
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
-                child: RideTimeBox(),
+                child: PlanBox(),
               ),
               const ListTile(
                 dense: true,
                 subtitle: Text(
-                  'Nhắc trước giờ đạp (vd 4:00) thì báo cho hôm đó; nhắc sau giờ đạp (vd 20:00) '
-                  'thì báo cho ngày mai. Trong giờ đạp, trời tối không bị trừ điểm – chỉ nhắc bật đèn.',
+                  'Bấm Đổi để chọn ngày đạp (hằng ngày hoặc một ngày cụ thể), giờ đạp, '
+                  'ngày và giờ nhắc. Trong giờ đạp, trời tối không bị trừ điểm – chỉ nhắc bật đèn.',
                 ),
               ),
               _head('Thông báo bằng giọng nói'),
