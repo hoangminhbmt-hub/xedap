@@ -28,6 +28,8 @@ class AppSettings extends ChangeNotifier {
   // Phát hiện té ngã
   bool crashOn = true;
   int crashSens = 1; // 0 thấp, 1 vừa, 2 cao
+  // Đi bộ: đọc quãng đường mỗi bao nhiêu mét (0 = tắt)
+  int walkAnnounceM = 200;
   List<String> contacts = [];
   bool autoCall = false;
 
@@ -46,24 +48,33 @@ class AppSettings extends ChangeNotifier {
   List<Reminder> reminders = const [Reminder(at: 1200)];
   bool fcVoice = true; // đọc to lời nhắc dự báo
   int get placeVoice =>
-      mode == VehicleMode.bike ? placeVoiceBike : placeVoiceMoto;
+      mode == VehicleMode.moto ? placeVoiceMoto : placeVoiceBike;
   set placeVoice(int v) =>
-      mode == VehicleMode.bike ? placeVoiceBike = v : placeVoiceMoto = v;
+      mode == VehicleMode.moto ? placeVoiceMoto = v : placeVoiceBike = v;
 
   /// Ngưỡng va chạm (g) theo độ nhạy
   double get crashG => const [5.0, 4.0, 3.0][crashSens.clamp(0, 2)];
 
-  double get limit => mode == VehicleMode.bike ? bikeLimit : motoLimit;
+  double get limit => mode == VehicleMode.moto ? motoLimit : bikeLimit;
   set limit(double v) =>
-      mode == VehicleMode.bike ? bikeLimit = v : motoLimit = v;
+      mode == VehicleMode.moto ? motoLimit = v : bikeLimit = v;
 
   /// Tốc độ (km/h) dưới mức này thì coi là đang dừng.
-  double get stopKmh => mode == VehicleMode.bike ? 3 : 5;
+  double get stopKmh => switch (mode) {
+    VehicleMode.bike => 3,
+    VehicleMode.moto => 5,
+    VehicleMode.walk => 1.2,
+  };
 
   Future<void> load() async {
     try {
       final p = _p = await SharedPreferences.getInstance();
-      mode = VehicleMode.values[p.getInt('mode') ?? 0];
+      mode =
+          VehicleMode.values[(p.getInt('mode') ?? 0).clamp(
+            0,
+            VehicleMode.values.length - 1,
+          )];
+      walkAnnounceM = p.getInt('walkAnnounceM') ?? walkAnnounceM;
       weight = p.getDouble('weight') ?? weight;
       speedAlert = p.getBool('speedAlert') ?? speedAlert;
       bikeLimit = p.getDouble('bikeLimit') ?? bikeLimit;
@@ -111,7 +122,10 @@ class AppSettings extends ChangeNotifier {
   /// Buổi hẹn đã qua (quá giờ đạp xong) -> về hằng ngày
   void _expirePlan() {
     final now = DateTime.now();
-    final kept = [for (final r in reminders) if (!r.expired(now)) r];
+    final kept = [
+      for (final r in reminders)
+        if (!r.expired(now)) r,
+    ];
     if (kept.length != reminders.length) {
       reminders = kept;
       _p?.setString('fcReminders', Reminder.encode(kept));
@@ -140,6 +154,7 @@ class AppSettings extends ChangeNotifier {
     final p = _p;
     if (p != null) {
       p.setInt('mode', mode.index);
+      p.setInt('walkAnnounceM', walkAnnounceM);
       p.setDouble('weight', weight);
       p.setBool('speedAlert', speedAlert);
       p.setDouble('bikeLimit', bikeLimit);

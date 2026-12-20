@@ -95,17 +95,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: SegmentedButton<VehicleMode>(
-                  segments: const [
-                    ButtonSegment(
-                      value: VehicleMode.bike,
-                      icon: Icon(Icons.directions_bike),
-                      label: Text('Xe đạp'),
-                    ),
-                    ButtonSegment(
-                      value: VehicleMode.moto,
-                      icon: Icon(Icons.two_wheeler),
-                      label: Text('Xe máy'),
-                    ),
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final m in modesShown)
+                      ButtonSegment(
+                        value: m,
+                        icon: Icon(modeIcon(m)),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(m.label, maxLines: 1, softWrap: false),
+                        ),
+                      ),
                   ],
                   selected: {s.mode},
                   onSelectionChanged: (v) => s.update((x) => x.mode = v.first),
@@ -160,48 +160,71 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'giọng nói, chọn "Dịch vụ giọng nói của Google" và tải dữ liệu Tiếng Việt.',
                   ),
                 ),
-              ListTile(
-                title: const Text('Nhắc theo'),
-                trailing: SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: true, label: Text('Quãng đường')),
-                    ButtonSegment(value: false, label: Text('Thời gian')),
-                  ],
-                  selected: {s.announceByKm},
-                  onSelectionChanged: (v) =>
-                      s.update((x) => x.announceByKm = v.first),
+              if (s.mode.isWalk) ...[
+                const ListTile(
+                  title: Text('Đi bộ: đọc quãng đường mỗi'),
+                  subtitle: Text('"Đã đi 600 mét. Thời gian 8 phút."'),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Wrap(
-                  spacing: 8,
-                  children: s.announceByKm
-                      ? [0.5, 1.0, 2.0, 5.0, 10.0]
-                            .map(
-                              (k) => ChoiceChip(
-                                label: Text(
-                                  '${k == k.roundToDouble() ? k.round() : k} km'
-                                      .replaceAll('.', ','),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final m in const [0, 100, 200, 500])
+                        ChoiceChip(
+                          label: Text(m == 0 ? 'Tắt' : '$m m'),
+                          selected: s.walkAnnounceM == m,
+                          onSelected: (_) =>
+                              s.update((x) => x.walkAnnounceM = m),
+                        ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                ListTile(
+                  title: const Text('Nhắc theo'),
+                  trailing: SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: true, label: Text('Quãng đường')),
+                      ButtonSegment(value: false, label: Text('Thời gian')),
+                    ],
+                    selected: {s.announceByKm},
+                    onSelectionChanged: (v) =>
+                        s.update((x) => x.announceByKm = v.first),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Wrap(
+                    spacing: 8,
+                    children: s.announceByKm
+                        ? [0.5, 1.0, 2.0, 5.0, 10.0]
+                              .map(
+                                (k) => ChoiceChip(
+                                  label: Text(
+                                    '${k == k.roundToDouble() ? k.round() : k} km'
+                                        .replaceAll('.', ','),
+                                  ),
+                                  selected: s.announceKm == k,
+                                  onSelected: (_) =>
+                                      s.update((x) => x.announceKm = k),
                                 ),
-                                selected: s.announceKm == k,
-                                onSelected: (_) =>
-                                    s.update((x) => x.announceKm = k),
-                              ),
-                            )
-                            .toList()
-                      : [5, 10, 15, 30]
-                            .map(
-                              (m) => ChoiceChip(
-                                label: Text('$m phút'),
-                                selected: s.announceMin == m,
-                                onSelected: (_) =>
-                                    s.update((x) => x.announceMin = m),
-                              ),
-                            )
-                            .toList(),
+                              )
+                              .toList()
+                        : [5, 10, 15, 30]
+                              .map(
+                                (m) => ChoiceChip(
+                                  label: Text('$m phút'),
+                                  selected: s.announceMin == m,
+                                  onSelected: (_) =>
+                                      s.update((x) => x.announceMin = m),
+                                ),
+                              )
+                              .toList(),
+                  ),
                 ),
-              ),
+              ],
               ListTile(
                 title: const Text('Tốc độ đọc'),
                 trailing: Text(
@@ -253,15 +276,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               _head('An toàn'),
-              SwitchListTile(
-                title: Text(
-                  'Cảnh báo vượt tốc độ (${s.mode.label.toLowerCase()})',
+              if (!s.mode.isWalk)
+                SwitchListTile(
+                  title: Text(
+                    'Cảnh báo vượt tốc độ (${s.mode.label.toLowerCase()})',
+                  ),
+                  subtitle: Text('Nhắc khi chạy quá ${s.limit.round()} km/h'),
+                  value: s.speedAlert,
+                  onChanged: (v) => s.update((x) => x.speedAlert = v),
                 ),
-                subtitle: Text('Nhắc khi chạy quá ${s.limit.round()} km/h'),
-                value: s.speedAlert,
-                onChanged: (v) => s.update((x) => x.speedAlert = v),
-              ),
-              if (s.speedAlert)
+              if (s.speedAlert && !s.mode.isWalk)
                 Slider(
                   min: 10,
                   max: 120,

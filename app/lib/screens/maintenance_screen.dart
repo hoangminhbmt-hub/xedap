@@ -17,7 +17,7 @@ class MaintenanceScreen extends StatelessWidget {
     final first = initial ?? AppSettings.i.mode;
     return DefaultTabController(
       length: 2,
-      initialIndex: first == VehicleMode.bike ? 0 : 1,
+      initialIndex: first == VehicleMode.moto ? 1 : 0,
       child: Builder(
         builder: (context) => Scaffold(
           appBar: AppBar(

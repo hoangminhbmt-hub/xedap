@@ -8,6 +8,7 @@ import '../guard.dart';
 import '../maintenance.dart';
 import '../models.dart';
 import '../places.dart';
+import '../segments.dart' show liveSegment;
 import '../settings.dart';
 import '../sharing.dart';
 import '../storage.dart';
@@ -292,6 +293,7 @@ class _RideScreenState extends State<RideScreen> {
                             const _Badge('🔒 Đang canh xe'),
                           ],
                           if (!t.active &&
+                              !s.mode.isWalk &&
                               Maintenance.i.dueItems(s.mode).isNotEmpty) ...[
                             const SizedBox(height: 6),
                             GestureDetector(
@@ -405,7 +407,135 @@ class _RideScreenState extends State<RideScreen> {
         l,
   ];
 
+  /// Đi bộ: số mét to, đoạn đường đang đi, nhịp đi, số bước
+  Widget _walkPanel(AppSettings s) {
+    final seg = t.active ? liveSegment(t.places, t.distance) : null;
+    return Container(
+      color: kBg,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                flex: 3,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.bottomLeft,
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: fmtMeters(t.distance)),
+                        const TextSpan(
+                          text: ' m',
+                          style: TextStyle(fontSize: 22, color: Colors.white60),
+                        ),
+                      ],
+                    ),
+                    style: const TextStyle(
+                      fontSize: 80,
+                      height: 0.95,
+                      fontWeight: FontWeight.w900,
+                      color: kAccent,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.bottomRight,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        fmtDur(t.movingSec),
+                        style: const TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const Text(
+                        'thời gian',
+                        style: TextStyle(color: Colors.white60),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (t.active)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      const TextSpan(
+                        text: 'Đoạn đang đi: ',
+                        style: TextStyle(color: Colors.white60),
+                      ),
+                      if (seg == null)
+                        TextSpan(
+                          text: t.active ? 'đang tìm tên đường…' : '–',
+                          style: const TextStyle(color: Colors.white60),
+                        )
+                      else ...[
+                        TextSpan(text: seg.$1),
+                        TextSpan(
+                          text: ' · ${fmtMeters(seg.$2)} m',
+                          style: const TextStyle(color: kAccent),
+                        ),
+                      ],
+                    ],
+                  ),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Stat('Nhịp đi', fmtPace(t.avgKmh), '/km'),
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Stat(
+                    'Số bước',
+                    '~${fmtThousands(stepsOf(t.distance))}',
+                  ),
+                ),
+              ),
+              Expanded(child: Stat('Calo', '${t.kcal.round()}', 'kcal')),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _controls(s),
+        ],
+      ),
+    );
+  }
+
   Widget _panel(AppSettings s) {
+    if (s.mode.isWalk) return _walkPanel(s);
     final speedColor = t.overLimit ? kDanger : kAccent;
     return Container(
       color: kBg,
@@ -506,17 +636,17 @@ class _RideScreenState extends State<RideScreen> {
       return Column(
         children: [
           SegmentedButton<VehicleMode>(
-            segments: const [
-              ButtonSegment(
-                value: VehicleMode.bike,
-                icon: Icon(Icons.directions_bike),
-                label: Text('Xe đạp'),
-              ),
-              ButtonSegment(
-                value: VehicleMode.moto,
-                icon: Icon(Icons.two_wheeler),
-                label: Text('Xe máy'),
-              ),
+            showSelectedIcon: false,
+            segments: [
+              for (final m in modesShown)
+                ButtonSegment(
+                  value: m,
+                  icon: Icon(modeIcon(m)),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(m.label, maxLines: 1, softWrap: false),
+                  ),
+                ),
             ],
             selected: {s.mode},
             onSelectionChanged: (v) => s.update((x) => x.mode = v.first),
@@ -573,7 +703,15 @@ class _RideScreenState extends State<RideScreen> {
               paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
               size: 30,
             ),
-            label: Text(paused ? 'TIẾP TỤC' : 'TẠM DỪNG', style: txt),
+            label: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                paused ? 'TIẾP TỤC' : 'TẠM DỪNG',
+                style: txt,
+                maxLines: 1,
+                softWrap: false,
+              ),
+            ),
           ),
         ),
         const SizedBox(width: 10),
@@ -587,7 +725,15 @@ class _RideScreenState extends State<RideScreen> {
             onPressed: () => _snack('Nhấn giữ nút để kết thúc hành trình.'),
             onLongPress: _stop,
             icon: const Icon(Icons.stop_rounded, size: 30),
-            label: const Text('GIỮ ĐỂ DỪNG', style: txt),
+            label: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'GIỮ ĐỂ DỪNG',
+                style: txt,
+                maxLines: 1,
+                softWrap: false,
+              ),
+            ),
           ),
         ),
       ],

@@ -16,7 +16,11 @@ String mapLink(Ride r, List<MapLabel> labels) {
   final pts = simplify(r.latLngs, maxPoints: 600);
   final data = {
     'v': 1,
-    'm': r.mode == VehicleMode.bike ? 'b' : 'm',
+    'm': switch (r.mode) {
+      VehicleMode.bike => 'b',
+      VehicleMode.moto => 'm',
+      VehicleMode.walk => 'w',
+    },
     't': r.start.millisecondsSinceEpoch ~/ 1000,
     'd': r.distanceM.round(),
     's': r.movingSec,
@@ -33,7 +37,7 @@ String mapLink(Ride r, List<MapLabel> labels) {
           l.prio,
           l.kind.index,
           l.text,
-        ]
+        ],
     ],
   };
   final packed = zlib.encode(utf8.encode(jsonEncode(data)));
@@ -87,7 +91,10 @@ List<LatLng> simplify(List<LatLng> pts, {int maxPoints = 600}) {
           ..add((at, z));
       }
     }
-    final out = [for (var i = 0; i < pts.length; i++) if (keep[i]) pts[i]];
+    final out = [
+      for (var i = 0; i < pts.length; i++)
+        if (keep[i]) pts[i],
+    ];
     if (out.length <= maxPoints) return out;
   }
 }
@@ -95,8 +102,12 @@ List<LatLng> simplify(List<LatLng> pts, {int maxPoints = 600}) {
 double _segDist(LatLng p, LatLng a, LatLng b) {
   final dx = b.longitude - a.longitude, dy = b.latitude - a.latitude;
   final len = dx * dx + dy * dy;
-  var t = len == 0 ? 0.0 : ((p.longitude - a.longitude) * dx + (p.latitude - a.latitude) * dy) / len;
+  var t = len == 0
+      ? 0.0
+      : ((p.longitude - a.longitude) * dx + (p.latitude - a.latitude) * dy) /
+            len;
   t = t.clamp(0.0, 1.0);
-  final ex = a.longitude + t * dx - p.longitude, ey = a.latitude + t * dy - p.latitude;
+  final ex = a.longitude + t * dx - p.longitude,
+      ey = a.latitude + t * dy - p.latitude;
   return sqrt(ex * ex + ey * ey);
 }

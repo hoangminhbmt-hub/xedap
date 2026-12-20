@@ -15,6 +15,7 @@ import 'models.dart';
 import 'places.dart';
 import 'settings.dart';
 import 'voice.dart';
+import 'walk_filter.dart';
 
 enum TrackState { idle, running, paused }
 
@@ -42,19 +43,24 @@ class Tracker extends ChangeNotifier {
   Timer? _timer;
 
   int get movingSec => _movingMs ~/ 1000;
+  @visibleForTesting
+  set movingSecForTest(int v) => _movingMs = v * 1000;
   int get elapsedSec =>
       startTime == null ? 0 : DateTime.now().difference(startTime!).inSeconds;
   double get avgKmh => _movingMs > 0 ? distance / (_movingMs / 1000) * 3.6 : 0;
   bool get active => state != TrackState.idle;
-  bool get overLimit => AppSettings.i.speedAlert && curKmh > AppSettings.i.limit;
+  bool get overLimit =>
+      AppSettings.i.speedAlert && curKmh > AppSettings.i.limit;
 
   Future<String?> ensurePermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
       return 'Vui lòng bật Vị trí (GPS) trên điện thoại.';
     }
     var p = await Geolocator.checkPermission();
-    if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
-    if (p == LocationPermission.denied || p == LocationPermission.deniedForever) {
+    if (p == LocationPermission.denied)
+      p = await Geolocator.requestPermission();
+    if (p == LocationPermission.denied ||
+        p == LocationPermission.deniedForever) {
       return 'Ứng dụng cần quyền truy cập vị trí để ghi hành trình. '
           'Vào Cài đặt > Ứng dụng > Hành Trình > Quyền để cấp quyền.';
     }
@@ -65,7 +71,10 @@ class Tracker extends ChangeNotifier {
     if (await ensurePermission() != null) return;
     try {
       final p = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
       current = LatLng(p.latitude, p.longitude);
       notifyListeners();
       _maybeGeo(force: true);
@@ -79,16 +88,23 @@ class Tracker extends ChangeNotifier {
   LatLng? _geoPos;
   bool _geoBusy = false;
 
-  /// Tra địa danh khi đã đi thêm 150 m và qua 20 giây (hoặc ngay nếu force).
+  /// Tra địa danh khi đã đi thêm 150 m và qua 20 giây (đi bộ: 40 m và 10 giây; hoặc ngay nếu force).
   Future<void> _maybeGeo({bool force = false}) async {
     final c = current;
     if (c == null || _geoBusy) return;
     final now = DateTime.now();
     if (!force) {
-      if (now.difference(_geoAt).inSeconds < 20) return;
+      final walk = AppSettings.i.mode.isWalk;
+      if (now.difference(_geoAt).inSeconds < (walk ? 10 : 20)) return;
       final g = _geoPos;
       if (g != null &&
-          Geolocator.distanceBetween(g.latitude, g.longitude, c.latitude, c.longitude) < 150) {
+          Geolocator.distanceBetween(
+                g.latitude,
+                g.longitude,
+                c.latitude,
+                c.longitude,
+              ) <
+              (walk ? 40 : 150)) {
         return;
       }
     }
@@ -107,12 +123,23 @@ class Tracker extends ChangeNotifier {
   void _addMark(Place r, LatLng c) {
     final prev = places.isEmpty ? null : places.last;
     if (prev != null && prev.sameAs(r)) return;
-    places.add(PlaceMark(
-        r.ward, r.province, distance / 1000, c.latitude, c.longitude, DateTime.now(), r.street));
+    places.add(
+      PlaceMark(
+        r.ward,
+        r.province,
+        distance / 1000,
+        c.latitude,
+        c.longitude,
+        DateTime.now(),
+        r.street,
+      ),
+    );
     if (prev == null) return; // điểm xuất phát: không đọc
     final level = AppSettings.i.placeVoice;
     if (r.province.isNotEmpty && r.province != prev.province && level >= 1) {
-      Voice.say('Chào mừng đến ${r.province}.${level >= 2 && r.ward.isNotEmpty ? ' Bạn đang vào ${r.ward}.' : ''}');
+      Voice.say(
+        'Chào mừng đến ${r.province}.${level >= 2 && r.ward.isNotEmpty ? ' Bạn đang vào ${r.ward}.' : ''}',
+      );
     } else if (level >= 2 && r.ward.isNotEmpty && r.ward != prev.ward) {
       Voice.say('Bạn đang vào ${r.ward}.');
     }
@@ -135,6 +162,8 @@ class Tracker extends ChangeNotifier {
     autoPaused = false;
     startTime = _lastTick = DateTime.now();
     _nextAnnounce = s.announceByKm ? s.announceKm * 1000 : s.announceMin * 60.0;
+    _nextWalkSay = s.walkAnnounceM.toDouble();
+    _walk.reset();
     _nextHydrate = 20 * 60;
     state = TrackState.running;
 
@@ -166,14 +195,21 @@ class Tracker extends ChangeNotifier {
 
     _impactAt = null;
     _speeds.clear();
-    if (s.crashOn) {
-      _acc = accelerometerEventStream(samplingPeriod: SensorInterval.gameInterval)
-          .listen(_onAcc, onError: (_) {});
+    if (s.crashOn && !s.mode.isWalk) {
+      _acc = accelerometerEventStream(
+        samplingPeriod: SensorInterval.gameInterval,
+      ).listen(_onAcc, onError: (_) {});
     }
 
     Maintenance.i.flushZalo();
-    final maint = Maintenance.i.reminder(s.mode);
-    Voice.say('${intro}Bắt đầu hành trình ${s.mode.label.toLowerCase()}. ${maint}Chúc bạn thượng lộ bình an.');
+    if (s.mode.isWalk) {
+      Voice.say('${intro}Bắt đầu đi bộ. Chúc bạn khoẻ.');
+    } else {
+      final maint = Maintenance.i.reminder(s.mode);
+      Voice.say(
+        '${intro}Bắt đầu hành trình ${s.mode.label.toLowerCase()}. ${maint}Chúc bạn thượng lộ bình an.',
+      );
+    }
     notifyListeners();
     return null;
   }
@@ -239,6 +275,7 @@ class Tracker extends ChangeNotifier {
     if (state != TrackState.paused) return;
     state = TrackState.running;
     _last = null; // tránh cộng một đoạn nhảy vị trí
+    _walk.reset();
     _lastTick = DateTime.now();
     Voice.say('Tiếp tục hành trình.');
     notifyListeners();
@@ -265,21 +302,57 @@ class Tracker extends ChangeNotifier {
       distanceM: distance,
       maxKmh: maxKmh,
       // Tính lại trên cả chuyến (làm mượt hai phía, chính xác hơn bản trực tiếp)
-      elevGain: points.length > 10 ? elevationGain(points.map((p) => p.alt)) : elevGain,
+      elevGain: points.length > 10
+          ? elevationGain(points.map((p) => p.alt))
+          : elevGain,
       kcal: kcal,
       movingSec: movingSec,
       elapsedSec: elapsedSec,
       points: List.of(points),
       places: List.of(places),
     );
-    if (distance > 0) Maintenance.i.addKm(ride.mode, distance / 1000);
-    if (speak) {
-      Voice.say('Kết thúc hành trình. Tổng quãng đường ${sayKm(distance)}. '
-          'Thời gian ${sayDur(movingSec)}. Tốc độ trung bình ${sayKmh(ride.avgKmh)}. '
-          'Tốc độ tối đa ${sayKmh(maxKmh)}.');
+    if (distance > 0 && !ride.mode.isWalk)
+      Maintenance.i.addKm(ride.mode, distance / 1000);
+    if (speak && ride.mode.isWalk) {
+      Voice.say(
+        'Kết thúc đi bộ. Đã đi ${sayMeters(distance)}, '
+        'khoảng ${stepsOf(distance)} bước. Thời gian ${sayDur(movingSec)}.',
+      );
+    } else if (speak) {
+      Voice.say(
+        'Kết thúc hành trình. Tổng quãng đường ${sayKm(distance)}. '
+        'Thời gian ${sayDur(movingSec)}. Tốc độ trung bình ${sayKmh(ride.avgKmh)}. '
+        'Tốc độ tối đa ${sayKmh(maxKmh)}.',
+      );
     }
     notifyListeners();
     return ride;
+  }
+
+  // ---------------- Đi bộ ----------------
+  // Đi chậm thì GPS nhảy vài mét quanh chỗ đứng: chỉ cộng khi thật sự đi (xem WalkFilter)
+  final _walk = WalkFilter();
+  double _nextWalkSay = 200;
+
+  /// Đi bộ: cộng quãng đường qua bộ lọc (xem walk_filter.dart); trả tốc độ hiện tại
+  double _walkStep(Position p, double kmh, AppSettings s) {
+    final r = _walk.feed(p.latitude, p.longitude, p.accuracy, p.timestamp);
+    if (r.add > 0) {
+      // đã lọc rung GPS nên cộng cả lúc vừa tự tạm dừng (bước đầu tiên khi đi tiếp)
+      distance += r.add;
+      kcal +=
+          _met(r.kmh ?? kmh, s.mode) *
+          s.weight *
+          (r.add / max(r.kmh ?? 4, 1) * 3.6) /
+          3600;
+    }
+    if (r.keep) {
+      points.add(
+        TrackPoint(p.latitude, p.longitude, p.altitude, p.speed, p.timestamp),
+      );
+    }
+    if (p.speed >= 0) return r.kmh == 0 ? 0 : kmh;
+    return r.kmh ?? kmh;
   }
 
   void _tick() {
@@ -295,7 +368,7 @@ class Tracker extends ChangeNotifier {
     _checkCrash(now);
 
     final s = AppSettings.i;
-    if (!s.announceByKm && movingSec >= _nextAnnounce) {
+    if (!s.mode.isWalk && !s.announceByKm && movingSec >= _nextAnnounce) {
       _announce();
       _nextAnnounce += s.announceMin * 60;
     }
@@ -308,14 +381,29 @@ class Tracker extends ChangeNotifier {
 
   void _announce() {
     final s = AppSettings.i;
-    var text = 'Quãng đường ${sayKm(distance)}. Thời gian ${sayDur(movingSec)}. '
+    if (s.mode.isWalk) {
+      Voice.say(
+        'Đã đi ${sayMeters(distance)}. Thời gian ${sayDur(movingSec)}.',
+      );
+      return;
+    }
+    var text =
+        'Quãng đường ${sayKm(distance)}. Thời gian ${sayDur(movingSec)}. '
         'Tốc độ trung bình ${sayKmh(avgKmh)}.';
-    if (s.mode == VehicleMode.bike) text += ' Đã tiêu hao ${kcal.round()} ca lo.';
+    if (s.mode == VehicleMode.bike)
+      text += ' Đã tiêu hao ${kcal.round()} ca lo.';
     Voice.say(text);
   }
 
   static double _met(double kmh, VehicleMode mode) {
     if (mode == VehicleMode.moto) return 2.5;
+    if (mode == VehicleMode.walk) {
+      // đi bộ chậm / vừa / nhanh
+      if (kmh < 3.5) return 2.8;
+      if (kmh < 5) return 3.5;
+      if (kmh < 6.5) return 4.3;
+      return 5;
+    }
     if (kmh < 16) return 4;
     if (kmh < 19) return 6;
     if (kmh < 22) return 8;
@@ -337,9 +425,15 @@ class Tracker extends ChangeNotifier {
 
     var kmh = p.speed >= 0 ? p.speed * 3.6 : 0.0;
     final last = _last;
-    if (last != null) {
+    if (s.mode.isWalk) {
+      kmh = _walkStep(p, kmh, s);
+    } else if (last != null) {
       final d = Geolocator.distanceBetween(
-          last.latitude, last.longitude, p.latitude, p.longitude);
+        last.latitude,
+        last.longitude,
+        p.latitude,
+        p.longitude,
+      );
       final dt = p.timestamp.difference(last.timestamp).inMilliseconds / 1000;
       if (p.speed < 0 && dt > 0) kmh = d / dt * 3.6;
       if (!autoPaused && kmh > 1.5 && d < 300) {
@@ -350,13 +444,16 @@ class Tracker extends ChangeNotifier {
     _last = p;
     curKmh = kmh;
     _speeds.add((now, kmh));
-    while (_speeds.isNotEmpty && now.difference(_speeds.first.$1).inSeconds > 15) {
+    while (_speeds.isNotEmpty &&
+        now.difference(_speeds.first.$1).inSeconds > 15) {
       _speeds.removeAt(0);
     }
     if (p.accuracy < 20 && kmh < 250 && kmh > maxKmh) maxKmh = kmh;
 
-    if (kmh > 1.5) {
-      points.add(TrackPoint(p.latitude, p.longitude, p.altitude, p.speed, p.timestamp));
+    if (kmh > 1.5 && !s.mode.isWalk) {
+      points.add(
+        TrackPoint(p.latitude, p.longitude, p.altitude, p.speed, p.timestamp),
+      );
     }
 
     // Độ cao: làm mượt + ngưỡng 5 m để lọc nhiễu GPS (xem elevation.dart)
@@ -385,13 +482,25 @@ class Tracker extends ChangeNotifier {
     }
 
     // Cảnh báo vượt tốc độ (nhắc lại sau 30 giây).
-    if (s.speedAlert && kmh > s.limit && now.difference(_lastSpeedWarn).inSeconds > 30) {
+    if (s.speedAlert &&
+        !s.mode.isWalk &&
+        kmh > s.limit &&
+        now.difference(_lastSpeedWarn).inSeconds > 30) {
       _lastSpeedWarn = now;
-      Voice.say('Chú ý! Bạn đang chạy ${kmh.round()} ki lô mét trên giờ, '
-          'vượt mức ${s.limit.round()}.');
+      Voice.say(
+        'Chú ý! Bạn đang chạy ${kmh.round()} ki lô mét trên giờ, '
+        'vượt mức ${s.limit.round()}.',
+      );
     }
 
-    if (s.announceByKm && distance >= _nextAnnounce) {
+    if (s.mode.isWalk) {
+      if (s.walkAnnounceM > 0 && distance >= _nextWalkSay) {
+        _announce();
+        while (_nextWalkSay <= distance) {
+          _nextWalkSay += s.walkAnnounceM;
+        }
+      }
+    } else if (s.announceByKm && distance >= _nextAnnounce) {
       _announce();
       _nextAnnounce += s.announceKm * 1000;
     }

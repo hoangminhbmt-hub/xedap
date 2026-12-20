@@ -23,12 +23,31 @@ class SocialApp {
 }
 
 const socialApps = [
-  SocialApp('Facebook', ['com.facebook.katana'], Icons.facebook, Color(0xFF1877F2)),
-  SocialApp('Messenger', ['com.facebook.orca'], Icons.messenger, Color(0xFF0084FF)),
+  SocialApp(
+    'Facebook',
+    ['com.facebook.katana'],
+    Icons.facebook,
+    Color(0xFF1877F2),
+  ),
+  SocialApp(
+    'Messenger',
+    ['com.facebook.orca'],
+    Icons.messenger,
+    Color(0xFF0084FF),
+  ),
   SocialApp('Zalo', ['com.zing.zalo'], Icons.chat_bubble, Color(0xFF0068FF)),
-  SocialApp('Instagram', ['com.instagram.android'], Icons.camera_alt, Color(0xFFE1306C)),
-  SocialApp('TikTok', ['com.zhiliaoapp.musically', 'com.ss.android.ugc.trill'], Icons.music_note,
-      Color(0xFF111111)),
+  SocialApp(
+    'Instagram',
+    ['com.instagram.android'],
+    Icons.camera_alt,
+    Color(0xFFE1306C),
+  ),
+  SocialApp(
+    'TikTok',
+    ['com.zhiliaoapp.musically', 'com.ss.android.ugc.trill'],
+    Icons.music_note,
+    Color(0xFF111111),
+  ),
 ];
 
 class Sharing {
@@ -39,8 +58,13 @@ class Sharing {
   }
 
   /// Chụp widget trong RepaintBoundary thành file PNG (độ phân giải cao).
-  static Future<String> capture(GlobalKey key, String name, {double pixelRatio = 3}) async {
-    final boundary = key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+  static Future<String> capture(
+    GlobalKey key,
+    String name, {
+    double pixelRatio = 3,
+  }) async {
+    final boundary =
+        key.currentContext!.findRenderObject() as RenderRepaintBoundary;
     final image = await boundary.toImage(pixelRatio: pixelRatio);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     final f = File('${(await _shareDir()).path}/$name.png');
@@ -49,53 +73,84 @@ class Sharing {
   }
 
   static String caption(Ride r) {
-    final icon = r.mode == VehicleMode.bike ? '🚴' : '🏍️';
     final where = fromTo(r.places);
-    return '$icon ${fmtKm(r.distanceM)} km${where.isEmpty ? '' : ' $where'} trong ${fmtDur(r.movingSec)}, '
+    if (r.mode.isWalk) {
+      return '${r.mode.emoji} Đi bộ ${fmtMeters(r.distanceM)} m${where.isEmpty ? '' : ' $where'} '
+          'trong ${fmtDur(r.movingSec)}, nhịp ${fmtPace(r.avgKmh)}/km #HanhTrinh';
+    }
+    return '${r.mode.emoji} ${fmtKm(r.distanceM)} km${where.isEmpty ? '' : ' $where'} trong ${fmtDur(r.movingSec)}, '
         'TB ${fmtNum(r.avgKmh)} km/h #HanhTrinh';
   }
 
   /// Chia sẻ chữ (link) qua bảng chia sẻ chung.
-  static Future<void> shareText(String text) => SharePlus.instance.share(ShareParams(text: text));
+  static Future<void> shareText(String text) =>
+      SharePlus.instance.share(ShareParams(text: text));
 
   /// Bảng chia sẻ chung của Android.
-  static Future<void> shareSheet(String path, String text) => SharePlus.instance.share(
-      ShareParams(files: [XFile(path, mimeType: 'image/png')], text: text.isEmpty ? null : text));
+  static Future<void> shareSheet(String path, String text) =>
+      SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(path, mimeType: 'image/png')],
+          text: text.isEmpty ? null : text,
+        ),
+      );
 
   /// Xuất file GPX để nhập vào Strava, Garmin, Komoot...
   static Future<void> shareGpx(Ride r) async {
     final b = StringBuffer()
       ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
-      ..writeln('<gpx version="1.1" creator="Hanh Trinh" xmlns="http://www.topografix.com/GPX/1/1">')
-      ..writeln('<metadata><time>${r.start.toUtc().toIso8601String()}</time></metadata>')
-      ..writeln('<trk><name>${r.mode.label} ${fmtDate(r.start)}</name>'
-          '<type>${r.mode == VehicleMode.bike ? 'cycling' : 'motorcycling'}</type><trkseg>');
+      ..writeln(
+        '<gpx version="1.1" creator="Hanh Trinh" xmlns="http://www.topografix.com/GPX/1/1">',
+      )
+      ..writeln(
+        '<metadata><time>${r.start.toUtc().toIso8601String()}</time></metadata>',
+      )
+      ..writeln(
+        '<trk><name>${r.mode.label} ${fmtDate(r.start)}</name>'
+        '<type>${switch (r.mode) {
+          VehicleMode.bike => 'cycling',
+          VehicleMode.moto => 'motorcycling',
+          VehicleMode.walk => 'walking',
+        }}</type><trkseg>',
+      );
     for (final p in r.points) {
-      b.writeln('<trkpt lat="${p.lat}" lon="${p.lng}"><ele>${p.alt.toStringAsFixed(1)}</ele>'
-          '<time>${p.time.toUtc().toIso8601String()}</time></trkpt>');
+      b.writeln(
+        '<trkpt lat="${p.lat}" lon="${p.lng}"><ele>${p.alt.toStringAsFixed(1)}</ele>'
+        '<time>${p.time.toUtc().toIso8601String()}</time></trkpt>',
+      );
     }
     b.writeln('</trkseg></trk></gpx>');
     final f = File('${(await _shareDir()).path}/hanh_trinh_${r.id}.gpx');
     await f.writeAsString(b.toString());
-    await SharePlus.instance.share(ShareParams(
-      files: [XFile(f.path, mimeType: 'application/gpx+xml')],
-      subject: 'Hành trình ${fmtDate(r.start)}',
-    ));
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(f.path, mimeType: 'application/gpx+xml')],
+        subject: 'Hành trình ${fmtDate(r.start)}',
+      ),
+    );
   }
 
   /// Gửi vị trí hiện tại cho người thân khi cần giúp đỡ.
   static Future<void> sos() async {
     final p = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+    );
     final now = DateTime.now();
-    await SharePlus.instance.share(ShareParams(
-      text: 'Tôi cần hỗ trợ! Vị trí của tôi lúc ${two(now.hour)}:${two(now.minute)}: '
-          'https://maps.google.com/?q=${p.latitude},${p.longitude}',
-    ));
+    await SharePlus.instance.share(
+      ShareParams(
+        text:
+            'Tôi cần hỗ trợ! Vị trí của tôi lúc ${two(now.hour)}:${two(now.minute)}: '
+            'https://maps.google.com/?q=${p.latitude},${p.longitude}',
+      ),
+    );
   }
 
   /// Tạo một chuyến đi mẫu (vòng ~12 km) để thử chức năng chia sẻ.
-  static Ride demoRide({double lat = 10.7769, double lng = 106.7009, double weight = 65}) {
+  static Ride demoRide({
+    double lat = 10.7769,
+    double lng = 106.7009,
+    double weight = 65,
+  }) {
     final rnd = Random(7);
     final start = DateTime.now().subtract(const Duration(hours: 1));
     final pts = <TrackPoint>[];

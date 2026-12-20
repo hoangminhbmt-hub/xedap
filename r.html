@@ -100,11 +100,13 @@ async function main() {
   try { d = await unpack(hash); } catch (e) { return fail('Link bị lỗi hoặc bị cắt mất một phần.'); }
 
   const pts = decodePolyline(d.p);
-  const bike = d.m === 'b';
+  const bike = d.m === 'b', walk = d.m === 'w';
+  const icon = walk ? '🚶' : bike ? '🚴' : '🏍️';
+  const meters = String(Math.round(d.d)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   const km = d.d / 1000, avg = d.s > 0 ? d.d / d.s * 3.6 : 0;
   const date = new Date(d.t * 1000).toLocaleString('vi-VN',
     { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  document.title = (bike ? '🚴 ' : '🏍️ ') + num(km, 2) + ' km – Hành Trình';
+  document.title = icon + ' ' + (walk ? meters + ' m' : num(km, 2) + ' km') + ' – Hành Trình';
 
   const map = L.map('map', { zoomControl: false, attributionControl: true, maxZoom: 19 });
   const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
@@ -163,16 +165,20 @@ async function main() {
 
   const top = document.createElement('div');
   top.id = 'top'; top.className = 'panel';
-  top.innerHTML = '<span class="brand">' + (bike ? '🚴' : '🏍️') + ' HÀNH TRÌNH</span> ' +
+  top.innerHTML = '<span class="brand">' + icon + ' HÀNH TRÌNH</span> ' +
     '<span class="date">' + esc(date) + '</span>' +
     (d.r ? '<div class="route">📍 ' + esc(d.r) + '</div>' : '');
   const stats = document.createElement('div');
   stats.id = 'stats'; stats.className = 'panel';
   const item = (icon, v, u) => '<span><span class="u">' + icon + '</span> <span class="v">' + v + '</span>' +
     (u ? ' <span class="u">' + u + '</span>' : '') + '</span>';
-  stats.innerHTML = '<span><span class="km">' + num(km, 2) + '</span> <span class="u">km</span></span>' +
-    item('⏱', dur(d.s)) + item('TB', num(avg)) + item('max', num(d.x / 10), 'km/h') +
-    (bike ? item('🔥', d.k, 'kcal') : item('⛰', d.e, 'm'));
+  const pace = avg > 0.5 ? Math.floor(3600 / avg / 60) + ':' + String(Math.round(3600 / avg) % 60).padStart(2, '0') : '–';
+  stats.innerHTML = walk
+    ? '<span><span class="km">' + meters + '</span> <span class="u">m</span></span>' +
+      item('⏱', dur(d.s)) + item('nhịp', pace, '/km') + item('👣', '~' + Math.round(d.d / 0.7)) + item('🔥', d.k, 'kcal')
+    : '<span><span class="km">' + num(km, 2) + '</span> <span class="u">km</span></span>' +
+      item('⏱', dur(d.s)) + item('TB', num(avg)) + item('max', num(d.x / 10), 'km/h') +
+      (bike ? item('🔥', d.k, 'kcal') : item('⛰', d.e, 'm'));
   const hint = document.createElement('div');
   hint.id = 'hint'; hint.textContent = 'Phóng to để xem tên đường, địa điểm';
   const btn = document.createElement('button');

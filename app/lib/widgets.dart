@@ -184,6 +184,17 @@ class TrackedTileProvider extends NetworkTileProvider {
   }
 }
 
+/// Quãng đường: đi bộ bằng mét ("1.840" m), xe bằng km ("12,35" km)
+String rideDist(Ride r) =>
+    r.mode.isWalk ? fmtMeters(r.distanceM) : fmtKm(r.distanceM);
+String rideDistUnit(Ride r) => r.mode.isWalk ? 'm' : 'km';
+
+IconData modeIcon(VehicleMode m) => switch (m) {
+  VehicleMode.bike => Icons.directions_bike,
+  VehicleMode.moto => Icons.two_wheeler,
+  VehicleMode.walk => Icons.directions_walk,
+};
+
 class Stat extends StatelessWidget {
   final String label, value, unit;
   const Stat(this.label, this.value, [this.unit = '']);
@@ -473,12 +484,7 @@ class ShareCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                r.mode == VehicleMode.bike
-                    ? Icons.directions_bike
-                    : Icons.two_wheeler,
-                color: kAccent,
-              ),
+              Icon(modeIcon(r.mode), color: kAccent),
               const SizedBox(width: 8),
               Text(
                 'HÀNH TRÌNH • ${r.mode.label}',
@@ -502,15 +508,15 @@ class ShareCard extends StatelessWidget {
             TextSpan(
               children: [
                 TextSpan(
-                  text: fmtKm(r.distanceM),
+                  text: rideDist(r),
                   style: const TextStyle(
                     fontSize: 52,
                     fontWeight: FontWeight.w900,
                     height: 1,
                   ),
                 ),
-                const TextSpan(
-                  text: ' km',
+                TextSpan(
+                  text: ' ${rideDistUnit(r)}',
                   style: TextStyle(fontSize: 20, color: Colors.white60),
                 ),
               ],
@@ -522,10 +528,15 @@ class ShareCard extends StatelessWidget {
             runSpacing: 12,
             children: [
               Stat('Thời gian', fmtDur(r.movingSec)),
-              Stat('Trung bình', fmtNum(r.avgKmh), 'km/h'),
-              Stat('Tối đa', fmtNum(r.maxKmh), 'km/h'),
-              Stat('Leo dốc', '${r.elevGain.round()}', 'm'),
-              if (r.mode == VehicleMode.bike)
+              if (r.mode.isWalk) ...[
+                Stat('Nhịp đi', fmtPace(r.avgKmh), '/km'),
+                Stat('Số bước', '~${fmtThousands(stepsOf(r.distanceM))}'),
+              ] else ...[
+                Stat('Trung bình', fmtNum(r.avgKmh), 'km/h'),
+                Stat('Tối đa', fmtNum(r.maxKmh), 'km/h'),
+                Stat('Leo dốc', '${r.elevGain.round()}', 'm'),
+              ],
+              if (r.mode != VehicleMode.moto)
                 Stat('Calo', '${r.kcal.round()}', 'kcal'),
             ],
           ),

@@ -9,10 +9,24 @@ export 'places.dart' show PlaceMark;
 export 'poi.dart' show Poi;
 export 'weather.dart' show Weather;
 
-enum VehicleMode { bike, moto }
+/// Thứ tự lưu theo số (0, 1, 2) – chỉ thêm vào cuối
+enum VehicleMode { bike, moto, walk }
+
+/// Thứ tự hiện trên nút chọn: Đi bộ · Xe đạp · Xe máy
+const modesShown = [VehicleMode.walk, VehicleMode.bike, VehicleMode.moto];
 
 extension VehicleModeX on VehicleMode {
-  String get label => this == VehicleMode.bike ? 'Xe đạp' : 'Xe máy';
+  String get label => switch (this) {
+    VehicleMode.bike => 'Xe đạp',
+    VehicleMode.moto => 'Xe máy',
+    VehicleMode.walk => 'Đi bộ',
+  };
+  String get emoji => switch (this) {
+    VehicleMode.bike => '🚴',
+    VehicleMode.moto => '🏍️',
+    VehicleMode.walk => '🚶',
+  };
+  bool get isWalk => this == VehicleMode.walk;
 }
 
 class TrackPoint {
@@ -22,16 +36,21 @@ class TrackPoint {
 
   LatLng get latLng => LatLng(lat, lng);
 
-  Map<String, dynamic> toJson() =>
-      {'a': lat, 'o': lng, 'e': alt, 's': speed, 't': time.millisecondsSinceEpoch};
+  Map<String, dynamic> toJson() => {
+    'a': lat,
+    'o': lng,
+    'e': alt,
+    's': speed,
+    't': time.millisecondsSinceEpoch,
+  };
 
   factory TrackPoint.fromJson(Map<String, dynamic> j) => TrackPoint(
-        (j['a'] as num).toDouble(),
-        (j['o'] as num).toDouble(),
-        (j['e'] as num).toDouble(),
-        (j['s'] as num).toDouble(),
-        DateTime.fromMillisecondsSinceEpoch(j['t'] as int),
-      );
+    (j['a'] as num).toDouble(),
+    (j['o'] as num).toDouble(),
+    (j['e'] as num).toDouble(),
+    (j['s'] as num).toDouble(),
+    DateTime.fromMillisecondsSinceEpoch(j['t'] as int),
+  );
 }
 
 class Ride {
@@ -67,41 +86,45 @@ class Ride {
   List<LatLng> get latLngs => points.map((p) => p.latLng).toList();
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'mode': mode.index,
-        'start': start.millisecondsSinceEpoch,
-        'dist': distanceM,
-        'max': maxKmh,
-        'elev': elevGain,
-        'kcal': kcal,
-        'moving': movingSec,
-        'elapsed': elapsedSec,
-        'pts': points.map((p) => p.toJson()).toList(),
-        if (places.isNotEmpty) 'pl': places.map((p) => p.toJson()).toList(),
-        if (pois != null) 'poi': pois!.map((p) => p.toJson()).toList(),
-        if (streetsTried) 'st': true,
-        if (weather != null) 'wx': weather!.toJson(),
-      };
+    'id': id,
+    'mode': mode.index,
+    'start': start.millisecondsSinceEpoch,
+    'dist': distanceM,
+    'max': maxKmh,
+    'elev': elevGain,
+    'kcal': kcal,
+    'moving': movingSec,
+    'elapsed': elapsedSec,
+    'pts': points.map((p) => p.toJson()).toList(),
+    if (places.isNotEmpty) 'pl': places.map((p) => p.toJson()).toList(),
+    if (pois != null) 'poi': pois!.map((p) => p.toJson()).toList(),
+    if (streetsTried) 'st': true,
+    if (weather != null) 'wx': weather!.toJson(),
+  };
 
   Ride withPlaces(List<PlaceMark> pl) => copyWith(places: pl);
 
-  Ride copyWith({List<PlaceMark>? places, List<Poi>? pois, bool? streetsTried, Weather? weather}) =>
-      Ride(
-        weather: weather ?? this.weather,
-        id: id,
-        mode: mode,
-        start: start,
-        distanceM: distanceM,
-        maxKmh: maxKmh,
-        elevGain: elevGain,
-        kcal: kcal,
-        movingSec: movingSec,
-        elapsedSec: elapsedSec,
-        points: points,
-        places: places ?? this.places,
-        pois: pois ?? this.pois,
-        streetsTried: streetsTried ?? this.streetsTried,
-      );
+  Ride copyWith({
+    List<PlaceMark>? places,
+    List<Poi>? pois,
+    bool? streetsTried,
+    Weather? weather,
+  }) => Ride(
+    weather: weather ?? this.weather,
+    id: id,
+    mode: mode,
+    start: start,
+    distanceM: distanceM,
+    maxKmh: maxKmh,
+    elevGain: elevGain,
+    kcal: kcal,
+    movingSec: movingSec,
+    elapsedSec: elapsedSec,
+    points: points,
+    places: places ?? this.places,
+    pois: pois ?? this.pois,
+    streetsTried: streetsTried ?? this.streetsTried,
+  );
 
   factory Ride.fromJson(Map<String, dynamic> j) {
     final pts = (j['pts'] as List)
@@ -124,10 +147,13 @@ class Ride {
       places: ((j['pl'] as List?) ?? [])
           .map((e) => PlaceMark.fromJson(e as Map<String, dynamic>))
           .toList(),
-      pois: (j['poi'] as List?)?.map((e) => Poi.fromJson(e as Map<String, dynamic>)).toList(),
+      pois: (j['poi'] as List?)
+          ?.map((e) => Poi.fromJson(e as Map<String, dynamic>))
+          .toList(),
       streetsTried: j['st'] == true,
-      weather: j['wx'] == null ? null : Weather.fromJson(j['wx'] as Map<String, dynamic>),
+      weather: j['wx'] == null
+          ? null
+          : Weather.fromJson(j['wx'] as Map<String, dynamic>),
     );
   }
 }
-
