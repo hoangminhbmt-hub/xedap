@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'lock_screen.dart' show LockSettings;
+import '../error_log.dart';
 import '../guard.dart';
 import '../maintenance.dart';
 import '../models.dart';
@@ -433,6 +434,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'mà không cần ra đường. Xoá được trong Lịch sử.',
                 ),
                 onTap: _demo,
+              ),
+              ListTile(
+                leading: const Icon(Icons.bug_report_outlined, color: kAccent),
+                title: const Text('Nhật ký lỗi'),
+                subtitle: const Text(
+                  'Lỗi app gặp gần đây – sao chép gửi cho người sửa app',
+                ),
+                onTap: () => ErrorLog.show(context),
               ),
             ],
           ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import 'error_log.dart';
 import 'guard.dart';
 import 'storage.dart';
 import 'tracker.dart';
@@ -21,15 +23,25 @@ Future<void> shutdownApp({bool sleepBike = false}) async {
     if (ride != null && ride.points.length >= 2) await RideStore.save(ride);
   }
   final g = Guard.i;
-  if (sleepBike && g.linked) await g.sleepBike();
-  if (g.running) await g.stop();
+  try {
+    if (sleepBike && g.linked) await g.sleepBike();
+    if (g.running) await g.stop();
+  } catch (e, st) {
+    ErrorLog.add('tắt canh xe lỗi', e, st);
+  }
   await Voice.say(
     'Đã tắt hẳn Hành Trình. Ứng dụng không còn chạy nền. '
     'Lời nhắc dự báo đạp xe vẫn báo đúng giờ.',
     force: true,
   );
   await Future.delayed(const Duration(milliseconds: 3800)); // chờ đọc xong
-  await Guard.exitApp();
+  ErrorLog.add('đang đóng app');
+  try {
+    await Guard.exitApp();
+  } catch (e, st) {
+    ErrorLog.add('không đóng được app', e, st);
+    SystemNavigator.pop(); // cách đóng dự phòng
+  }
 }
 
 /// Dải trạng thái luôn hiện phía trên thanh tab: xanh = đang chạy nền, xám = đã tắt hết.

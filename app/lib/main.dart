@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'app_lock.dart';
+import 'error_log.dart';
 import 'forecast_reminder.dart';
 import 'guard.dart';
 import 'maintenance.dart';
@@ -23,6 +24,7 @@ import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorLog.install(); // ghi lỗi vào nhật ký (Cài đặt → Thử nghiệm)
   await AppSettings.i.load();
   await Maintenance.i.load();
   await AppLock.i.load();
@@ -182,6 +184,42 @@ class _HomeState extends State<Home> {
   // Bấm "Tắt hẳn" trên thông báo: người dùng đã chọn rồi, tắt luôn không hỏi lại
   void _fromNotification() => shutdownApp();
 
+  /// Nút "Tắt hẳn": ghi lại lần bấm; bảng hỏi lỗi thì báo lỗi lên màn hình và hỏi bằng hộp đơn giản
+  Future<void> _power(BuildContext context) async {
+    ErrorLog.add('bấm Tắt hẳn');
+    try {
+      await showShutdownSheet(context);
+    } catch (e, st) {
+      ErrorLog.add('bảng Tắt hẳn lỗi', e, st);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: kDanger,
+          duration: const Duration(seconds: 15),
+          content: Text('Lỗi nút Tắt hẳn: $e'),
+        ),
+      );
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Tắt hẳn ứng dụng?'),
+          content: const Text('Ứng dụng sẽ đóng và không chạy nền nữa.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Không'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('TẮT HẲN'),
+            ),
+          ],
+        ),
+      );
+      if (ok == true) await shutdownApp();
+    }
+  }
+
   void _openTab() {
     if (Guard.i.openTab.value == 'guard') setState(() => _tab = 1);
     // Bấm thông báo nhắc bảo dưỡng
@@ -220,7 +258,7 @@ class _HomeState extends State<Home> {
         builder: (context, _) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            PowerStrip(onPower: () => showShutdownSheet(context)),
+            PowerStrip(onPower: () => _power(context)),
             NavigationBar(
               selectedIndex: _tab,
               onDestinationSelected: (i) => setState(() => _tab = i),
