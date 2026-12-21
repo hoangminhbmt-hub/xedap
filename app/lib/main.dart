@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'app_lock.dart';
 import 'forecast_reminder.dart';
 import 'guard.dart';
 import 'maintenance.dart';
@@ -12,6 +13,7 @@ import 'screens/crash_screen.dart';
 import 'screens/guard_screen.dart';
 import 'screens/maintenance_screen.dart';
 import 'screens/history_screen.dart';
+import 'screens/lock_screen.dart';
 import 'screens/ride_screen.dart';
 import 'screens/settings_screen.dart';
 import 'settings.dart';
@@ -23,6 +25,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppSettings.i.load();
   await Maintenance.i.load();
+  await AppLock.i.load();
+  // đăng ký trước MaterialApp: nút Back khi đang khoá không lùi màn phía sau
+  WidgetsBinding.instance.addObserver(_LockWatch());
   Maintenance.i.flushZalo(); // tin Zalo còn tồn từ lúc mất sóng
   Voice.init();
   // báo thức đạp xe mở app (màn khoá / bấm thông báo) -> màn báo thức
@@ -37,6 +42,42 @@ Future<void> main() async {
 }
 
 final navKey = GlobalKey<NavigatorState>();
+final _lockNav = GlobalKey<NavigatorState>();
+
+/// Rời app -> khoá ngay; nút Back khi đang khoá
+class _LockWatch with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden) {
+      AppLock.i.left();
+    }
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (!AppLock.i.showing) return false;
+    await _lockNav.currentState?.maybePop(); // đóng bảng SOS nếu đang mở
+    return true;
+  }
+}
+
+/// Màn khoá che lên toàn app (có Navigator riêng để mở bảng SOS)
+Widget _lockGate(BuildContext context, Widget? child) => ListenableBuilder(
+  listenable: AppLock.i,
+  builder: (context, _) => Stack(
+    children: [
+      ?child,
+      if (AppLock.i.showing)
+        Positioned.fill(
+          child: Navigator(
+            key: _lockNav,
+            onGenerateRoute: (_) =>
+                MaterialPageRoute(builder: (_) => const LockScreen()),
+          ),
+        ),
+    ],
+  ),
+);
 
 /// Bấm vào thông báo: báo thức -> màn báo thức (nút Tắt trên thông báo: đọc dự báo luôn)
 void _onNotification(NotificationResponse r) {
@@ -55,9 +96,12 @@ void _onNotification(NotificationResponse r) {
     speakForecast(body);
     return;
   }
-  void open() => navKey.currentState?.push(
-    MaterialPageRoute(
-      builder: (_) => BikeAlarmScreen(title: title, body: body, id: r.id),
+  // màn báo thức hiện trên màn khoá
+  void open() => AppLock.i.over(
+    () async => navKey.currentState?.push(
+      MaterialPageRoute(
+        builder: (_) => BikeAlarmScreen(title: title, body: body, id: r.id),
+      ),
     ),
   );
   if (navKey.currentState != null) {
@@ -75,6 +119,7 @@ class HanhTrinhApp extends StatelessWidget {
     return MaterialApp(
       title: 'Hành Trình',
       navigatorKey: navKey,
+      builder: _lockGate,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -122,10 +167,13 @@ class _HomeState extends State<Home> {
   Future<void> _onCrash() async {
     if (_crashOpen) return;
     _crashOpen = true;
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => CrashScreen(test: Tracker.i.crashIsTest),
+    // đếm ngược té ngã hiện trên màn khoá
+    await AppLock.i.over(
+      () => Navigator.of(context).push(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => CrashScreen(test: Tracker.i.crashIsTest),
+        ),
       ),
     );
     _crashOpen = false;

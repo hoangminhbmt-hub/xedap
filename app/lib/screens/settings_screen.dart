@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'lock_screen.dart' show LockSettings;
 import '../guard.dart';
 import '../maintenance.dart';
 import '../models.dart';
@@ -313,6 +314,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: s.keepScreenOn,
                 onChanged: (v) => s.update((x) => x.keepScreenOn = v),
               ),
+              _head('Khoá ứng dụng'),
+              const LockSettings(),
               _head('Phát hiện té ngã'),
               SwitchListTile(
                 title: const Text('Bật phát hiện té ngã khi đang ghi chuyến'),

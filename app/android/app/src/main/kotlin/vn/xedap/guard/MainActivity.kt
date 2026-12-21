@@ -24,7 +24,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.SmsManager
 import androidx.core.content.FileProvider
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -40,7 +40,7 @@ class XeFileProvider : FileProvider()
  * chỉ làm được bằng Android gốc: quét Bluetooth, quyền, chạy nền, chia sẻ thẳng vào từng app.
  */
 @SuppressLint("MissingPermission")
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var prefs: Prefs

@@ -147,58 +147,7 @@ class _RideScreenState extends State<RideScreen> {
         .push(MaterialPageRoute(builder: (_) => ShareScreen(rides.first)));
   }
 
-  void _sosSheet() {
-    Future<void> call(String n) => launchUrl(Uri(scheme: 'tel', path: n));
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: kPanel,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text(
-                'Khẩn cấp',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.share_location, color: kAccent),
-              title: const Text('Gửi vị trí của tôi cho người thân'),
-              subtitle: const Text('Qua Zalo, Messenger, SMS...'),
-              onTap: () {
-                Navigator.pop(ctx);
-                Sharing.sos().catchError(
-                  (_) => _snack('Chưa lấy được vị trí.'),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.local_hospital, color: kDanger),
-              title: const Text('Gọi 115 – Cấp cứu'),
-              onTap: () => call('115'),
-            ),
-            ListTile(
-              leading: const Icon(
-                Icons.local_police,
-                color: Colors.lightBlueAccent,
-              ),
-              title: const Text('Gọi 113 – Công an'),
-              onTap: () => call('113'),
-            ),
-            ListTile(
-              leading: const Icon(
-                Icons.local_fire_department,
-                color: Colors.orange,
-              ),
-              title: const Text('Gọi 114 – Cứu hỏa, cứu nạn'),
-              onTap: () => call('114'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  void _sosSheet() => showSosSheet(context);
 
   @override
   Widget build(BuildContext context) {
@@ -752,5 +701,61 @@ class _Badge extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
     ),
     child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
+  );
+}
+
+/// Bảng khẩn cấp: gửi vị trí, gọi 115 / 113 / 114 (màn Chạy và màn khoá dùng chung)
+void showSosSheet(BuildContext context) {
+  Future<void> call(String n) => launchUrl(Uri(scheme: 'tel', path: n));
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: kPanel,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ListTile(
+            title: Text(
+              'Khẩn cấp',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.share_location, color: kAccent),
+            title: const Text('Gửi vị trí của tôi cho người thân'),
+            subtitle: const Text('Qua Zalo, Messenger, SMS...'),
+            onTap: () {
+              Navigator.pop(ctx);
+              Sharing.sos().catchError(
+                (_) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                  const SnackBar(content: Text('Chưa lấy được vị trí.')),
+                ),
+              );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.local_hospital, color: kDanger),
+            title: const Text('Gọi 115 – Cấp cứu'),
+            onTap: () => call('115'),
+          ),
+          ListTile(
+            leading: const Icon(
+              Icons.local_police,
+              color: Colors.lightBlueAccent,
+            ),
+            title: const Text('Gọi 113 – Công an'),
+            onTap: () => call('113'),
+          ),
+          ListTile(
+            leading: const Icon(
+              Icons.local_fire_department,
+              color: Colors.orange,
+            ),
+            title: const Text('Gọi 114 – Cứu hỏa, cứu nạn'),
+            onTap: () => call('114'),
+          ),
+        ],
+      ),
+    ),
   );
 }
