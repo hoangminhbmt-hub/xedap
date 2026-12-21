@@ -122,7 +122,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: s.weight,
                 onChanged: (v) => s.update((x) => x.weight = v),
               ),
-              _head('Dự báo đạp xe'),
+              _head('Dự báo thời tiết'),
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 4, 16, 4),
                 child: PlanBox(),

@@ -60,7 +60,12 @@ class PlanBox extends StatelessWidget {
                       Text.rich(
                         TextSpan(
                           children: [
-                            const TextSpan(text: '🚲 Đạp:  ', style: dim),
+                            TextSpan(
+                              text: RidePref.sport == Sport.walk
+                                  ? '🚶 Đi:  '
+                                  : '🚲 Đạp:  ',
+                              style: dim,
+                            ),
                             TextSpan(
                               text:
                                   '${pd == null ? 'Hằng ngày' : dayShort(pd)} · '
@@ -99,7 +104,7 @@ class PlanBox extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               IconButton.filledTonal(
-                tooltip: 'Đổi lịch đạp',
+                tooltip: 'Đổi lịch ${RidePref.sport.verb}',
                 style: IconButton.styleFrom(minimumSize: const Size(52, 52)),
                 onPressed: () => showPlanSheet(context, fc),
                 icon: const Icon(Icons.edit_calendar, size: 26),
@@ -305,11 +310,12 @@ class _PlanSheetState extends State<_PlanSheet> {
 
   /// Lỗi khi lưu (null = hợp lệ)
   String? _check() {
-    if (to <= from) return 'Giờ đạp xong phải sau giờ bắt đầu ${fmtMin(from)}.';
+    if (to <= from)
+      return 'Giờ ${RidePref.sport.verb} xong phải sau giờ bắt đầu ${fmtMin(from)}.';
     final pd = parseDay(planDate);
     final now = DateTime.now();
     if (pd != null && now.isAfter(pd.add(Duration(minutes: to)))) {
-      return 'Giờ đạp hôm nay đã qua – chọn ngày khác.';
+      return 'Giờ ${RidePref.sport.verb} hôm nay đã qua – chọn ngày khác.';
     }
     for (final r in rems) {
       if (r.nextTime(now) == null) {
@@ -416,8 +422,8 @@ class _PlanSheetState extends State<_PlanSheet> {
     final info = t == null
         ? 'Giờ này đã qua – đổi ngày hoặc giờ'
         : ride == null
-        ? 'Không có buổi đạp nào sau giờ này'
-        : '→ báo buổi đạp ${dayShort(ride)}, ${fmtMin(from)}–${fmtMin(to)}';
+        ? 'Không có buổi ${RidePref.sport.verb} nào sau giờ này'
+        : '→ báo buổi ${RidePref.sport.verb} ${dayShort(ride)}, ${fmtMin(from)}–${fmtMin(to)}';
     final bad = t == null || ride == null;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -522,14 +528,14 @@ class _PlanSheetState extends State<_PlanSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Lên lịch đạp',
+              Text(
+                'Lên lịch ${RidePref.sport.verb}',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
               ),
               Expanded(
                 child: ListView(
                   children: [
-                    _step('1', 'Ngày đạp'),
+                    _step('1', 'Ngày ${RidePref.sport.verb}'),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -562,11 +568,14 @@ class _PlanSheetState extends State<_PlanSheet> {
                       'chỉ là xu hướng.',
                       style: TextStyle(fontSize: 13, color: Colors.white60),
                     ),
-                    _step('2', 'Giờ đạp'),
+                    _step('2', 'Giờ ${RidePref.sport.verb}'),
                     Row(
                       children: [
                         _timeBtn(fmtMin(from), () async {
-                          final m = await _time(from, 'Giờ bắt đầu đạp');
+                          final m = await _time(
+                            from,
+                            'Giờ bắt đầu ${RidePref.sport.verb}',
+                          );
                           if (m == null) return;
                           setState(() {
                             _err = null;
@@ -585,7 +594,10 @@ class _PlanSheetState extends State<_PlanSheet> {
                           child: Icon(Icons.arrow_forward),
                         ),
                         _timeBtn(fmtMin(to), () async {
-                          final m = await _time(to, 'Giờ đạp xong');
+                          final m = await _time(
+                            to,
+                            'Giờ ${RidePref.sport.verb} xong',
+                          );
                           if (m != null) {
                             setState(() {
                               _err = null;
@@ -596,8 +608,8 @@ class _PlanSheetState extends State<_PlanSheet> {
                       ],
                     ),
                     _step('3', 'Nhắc / báo thức'),
-                    const Text(
-                      'Mỗi lời nhắc báo thời tiết cho buổi đạp gần nhất sau giờ đó. '
+                    Text(
+                      'Mỗi lời nhắc báo thời tiết cho buổi ${RidePref.sport.verb} gần nhất sau giờ đó. '
                       '⏰ Báo thức: đúng giờ, chuông kêu đến khi bấm Tắt.',
                       style: TextStyle(fontSize: 14, color: Colors.white70),
                     ),

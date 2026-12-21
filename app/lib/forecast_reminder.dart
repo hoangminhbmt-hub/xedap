@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:workmanager/workmanager.dart';
 
+import 'fc_place.dart';
 import 'forecast.dart';
 import 'reminders.dart';
 
@@ -46,12 +47,37 @@ Future<void> initForecastReminder() async {
 
 // ---------------------------------------------------------------- đọc lịch từ máy
 
+/// Nơi đi xa đang chọn trên màn Dự báo (null = vị trí điện thoại)
+FcPlace? _chosenPlace(SharedPreferences p) {
+  final s = p.getString('fcPlace');
+  if (s == null) return null;
+  try {
+    return FcPlace.fromJson(jsonDecode(s) as Map<String, dynamic>);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Dự báo đã lưu, chỉ khi đúng nơi đang chọn (cách < 5 km)
+Future<Forecast?> _cachedFor(FcPlace? pl) async {
+  final fc = await cachedForecast();
+  if (fc == null || pl == null) return fc;
+  return (fc.lat - pl.lat).abs() < 0.05 && (fc.lng - pl.lng).abs() < 0.05
+      ? fc
+      : null;
+}
+
 class _Plan {
   final RideSchedule ride;
   final List<Reminder> list;
   const _Plan(this.ride, this.list);
 
   static _Plan read(SharedPreferences p, DateTime now) {
+    // chấm cho đạp xe hay đi bộ (chọn trên màn Dự báo)
+    RidePref.sport =
+        Sport.values[(p.getInt('fcSport') ??
+                ((p.getInt('mode') ?? 0) == 2 ? 1 : 0))
+            .clamp(0, 1)];
     final raw = p.getString('fcReminders');
     final list = raw != null
         ? Reminder.decode(raw)
@@ -107,14 +133,15 @@ Future<void> _scheduleAlarms(
   for (var i = 0; i < _maxAlarms; i++) {
     await n.cancel(id: alarmBaseId + i);
   }
-  final fc = await cachedForecast();
+  final pl = _chosenPlace(p);
+  final fc = await _cachedFor(pl);
   RidePref.current = plan.ride.pref;
   var i = 0;
   for (final r in plan.list) {
     if (!r.alarm || i >= _maxAlarms) continue;
     final t = r.nextTime(now);
     if (t == null) continue;
-    final (title, body) = _alarmText(fc, plan.ride, t);
+    final (title, body) = _alarmText(fc, plan.ride, t, place: pl?.short);
     try {
       await n.zonedSchedule(
         id: alarmBaseId + i,
@@ -133,19 +160,24 @@ Future<void> _scheduleAlarms(
   }
 }
 
-(String, String) _alarmText(Forecast? fc, RideSchedule ride, DateTime at) {
+(String, String) _alarmText(
+  Forecast? fc,
+  RideSchedule ride,
+  DateTime at, {
+  String? place,
+}) {
   final day = ride.rideAfter(at);
-  final title = '⏰ Dậy đạp xe – ${ride.pref.text}';
-  if (day == null) return (title, 'Không có buổi đạp nào sau giờ này.');
+  final v = RidePref.sport.verb;
+  final title = '⏰ Dậy ${RidePref.sport.noun} – ${ride.pref.text}';
+  if (day == null) return (title, 'Không có buổi $v nào sau giờ này.');
+  final head =
+      '${place == null ? '' : '$place · '}${dayShort(day)}, ${ride.pref.text}';
   final d = fc?.days.where((x) => dayKey(x.date) == dayKey(day));
   if (fc == null || d == null || d.isEmpty) {
-    return (
-      title,
-      'Buổi đạp ${dayShort(day)} ${ride.pref.text}. Chưa có dự báo cho ngày này.',
-    );
+    return (title, 'Buổi $v $head. Chưa có dự báo cho ngày này.');
   }
-  final (t2, body) = planMessage(fc, d.first, ride.pref);
-  return (title, '${t2.replaceFirst('Dự báo buổi đạp ', '')}: $body');
+  final (_, body) = planMessage(fc, d.first, ride.pref);
+  return (title, '$head: $body');
 }
 
 NotificationDetails _alarmDetails(String body) => NotificationDetails(
@@ -205,7 +237,7 @@ void alarmActionBackground(NotificationResponse r) async {
     final j = jsonDecode(r.payload ?? '{}') as Map<String, dynamic>;
     if (r.id != null) await (await _plugin()).cancel(id: r.id!);
     await snoozeAlarm(
-      j['t'] as String? ?? 'Dậy đạp xe',
+      j['t'] as String? ?? 'Dậy tập thể dục',
       j['b'] as String? ?? '',
     );
   } catch (_) {}
@@ -313,19 +345,27 @@ Future<void> _notify(String title, String body) async {
 /// Báo cho buổi đạp ngày [rideDay]: tải dự báo (lỗi mạng thì dùng bản lưu) -> thông báo + đọc
 Future<String> _remind(DateTime rideDay, RidePref pref) async {
   RidePref.current = pref;
-  // vị trí: nơi xem dự báo gần nhất (chạy nền không lấy GPS)
+  // vị trí: nơi đi xa đang chọn; không thì nơi xem dự báo gần nhất (chạy nền không lấy GPS)
+  final pl = _chosenPlace(await SharedPreferences.getInstance());
   final old = await cachedForecast();
-  if (old == null) return 'chưa có dự báo – hãy mở màn Dự báo một lần';
-  final fc = await loadForecast(old.lat, old.lng);
+  final at = pl != null
+      ? (pl.lat, pl.lng)
+      : old == null
+      ? null
+      : (old.lat, old.lng);
+  if (at == null) return 'chưa có dự báo – hãy mở màn Dự báo một lần';
+  var fc = await loadForecast(at.$1, at.$2, useCache: false);
+  fc ??= await _cachedFor(pl);
   if (fc == null) return 'không tải được dự báo';
   final day = fc.days.where((d) => dayKey(d.date) == dayKey(rideDay));
   if (day.isEmpty) return 'dự báo chưa có ngày ${dayShort(rideDay)}';
-  final (title, body) = planMessage(fc, day.first, pref);
+  final (title, body) = planMessage(fc, day.first, pref, place: pl?.short);
   await _notify(title, body);
   final net = fc.fetched.isAfter(
     DateTime.now().subtract(const Duration(minutes: 5)),
   );
-  return 'đã báo buổi đạp ${dayShort(rideDay)}${net ? '' : ' (mất mạng, dùng dự báo cũ)'}';
+  return 'đã báo buổi ${RidePref.sport.verb} ${dayShort(rideDay)}'
+      '${pl == null ? '' : ' (${pl.short})'}${net ? '' : ' (mất mạng, dùng dự báo cũ)'}';
 }
 
 /// Nút "Thử nhắc ngay": báo luôn cho buổi đạp [rideDay]
@@ -365,8 +405,13 @@ Future<void> runDueReminders() async {
   }
   if (!any) {
     // làm mới dự báo cho báo thức sắp tới
+    final pl = _chosenPlace(p);
     final old = await cachedForecast();
-    if (old != null) await loadForecast(old.lat, old.lng);
+    if (pl != null) {
+      await loadForecast(pl.lat, pl.lng);
+    } else if (old != null) {
+      await loadForecast(old.lat, old.lng);
+    }
     if (plan.list.any((r) => r.alarm))
       await _log(p, 'đã làm mới dự báo cho báo thức');
   }

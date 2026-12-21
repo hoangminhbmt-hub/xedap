@@ -673,7 +673,7 @@ class _RideScreenState extends State<RideScreen> {
               ),
               const SizedBox(width: 10),
               IconButton.filledTonal(
-                tooltip: 'Dự báo đạp xe',
+                tooltip: 'Dự báo thời tiết',
                 style: IconButton.styleFrom(minimumSize: const Size(60, 60)),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const ForecastScreen()),

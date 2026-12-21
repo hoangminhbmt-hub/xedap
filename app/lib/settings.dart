@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'forecast.dart' show RidePref;
+import 'dart:convert';
+
+import 'fc_place.dart';
+import 'forecast.dart' show RidePref, Sport;
 import 'reminders.dart';
 
 import 'models.dart';
@@ -47,6 +50,10 @@ class AppSettings extends ChangeNotifier {
   // Từ 1.10.7: danh sách lời nhắc (ngày + giờ + nhắc/báo thức); các trường trên chỉ để chuyển dữ liệu cũ
   List<Reminder> reminders = const [Reminder(at: 1200)];
   bool fcVoice = true; // đọc to lời nhắc dự báo
+  // Dự báo: nơi xem (null = vị trí điện thoại), các nơi đã lưu, chấm cho đạp xe hay đi bộ
+  FcPlace? fcPlace;
+  List<FcPlace> savedPlaces = [];
+  Sport fcSport = Sport.bike;
   int get placeVoice =>
       mode == VehicleMode.moto ? placeVoiceMoto : placeVoiceBike;
   set placeVoice(int v) =>
@@ -115,7 +122,12 @@ class AppSettings extends ChangeNotifier {
         p.setString('fcReminders', Reminder.encode(reminders));
       }
       _expirePlan();
+      fcPlace = _placeOf(p.getString('fcPlace'));
+      savedPlaces = _placesOf(p.getString('fcPlaces'));
+      fcSport = Sport
+          .values[(p.getInt('fcSport') ?? (mode.isWalk ? 1 : 0)).clamp(0, 1)];
       RidePref.current = RidePref(rideFrom, rideTo);
+      RidePref.sport = fcSport;
     } catch (_) {}
   }
 
@@ -149,8 +161,12 @@ class AppSettings extends ChangeNotifier {
   }
 
   void update(void Function(AppSettings s) f) {
+    final oldMode = mode;
     f(this);
+    // đổi Đi bộ / Xe đạp ở màn Chạy -> dự báo chấm theo môn đó
+    if (mode != oldMode) fcSport = mode.isWalk ? Sport.walk : Sport.bike;
     RidePref.current = RidePref(rideFrom, rideTo);
+    RidePref.sport = fcSport;
     final p = _p;
     if (p != null) {
       p.setInt('mode', mode.index);
@@ -180,6 +196,14 @@ class AppSettings extends ChangeNotifier {
       p.setBool('fcPrevDay', fcPrevDay);
       p.setString('fcReminders', Reminder.encode(reminders));
       p.setBool('fcVoice', fcVoice);
+      p.setInt('fcSport', fcSport.index);
+      fcPlace == null
+          ? p.remove('fcPlace')
+          : p.setString('fcPlace', jsonEncode(fcPlace!.toJson()));
+      p.setString(
+        'fcPlaces',
+        jsonEncode([for (final x in savedPlaces) x.toJson()]),
+      );
       planDate == null
           ? p.remove('planDate')
           : p.setString('planDate', planDate!);
@@ -189,4 +213,36 @@ class AppSettings extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  static FcPlace? _placeOf(String? s) {
+    if (s == null) return null;
+    try {
+      return FcPlace.fromJson(jsonDecode(s) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static List<FcPlace> _placesOf(String? s) {
+    if (s == null) return [];
+    try {
+      return [
+        for (final x in jsonDecode(s) as List)
+          FcPlace.fromJson(x as Map<String, dynamic>),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Chọn nơi xem dự báo (null = vị trí điện thoại); nơi mới được lưu lên đầu (tối đa 10)
+  void choosePlace(FcPlace? pl) => update((x) {
+    x.fcPlace = pl;
+    if (pl != null) {
+      x.savedPlaces = [
+        pl,
+        ...x.savedPlaces.where((e) => !e.same(pl)),
+      ].take(10).toList();
+    }
+  });
 }

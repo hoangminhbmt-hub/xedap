@@ -58,6 +58,37 @@ void main() {
     expect(mainProblem(h(13, feels: 36)), 'nắng nóng');
   });
 
+  group('đi bộ chấm khác đạp xe', () {
+    tearDown(() => RidePref.sport = Sport.bike);
+    test('gió 30 km/h: đạp xe bị trừ, đi bộ vẫn rất tốt', () {
+      final windy = h(6, wind: 30);
+      RidePref.sport = Sport.bike;
+      final bike = windy.score;
+      RidePref.sport = Sport.walk;
+      expect(windy.score, greaterThan(bike));
+      expect(levelOf(windy.score), Level.great);
+    });
+    test('nắng 33°, UV 7: đi bộ bị trừ nặng hơn', () {
+      final hot = h(10, temp: 31, feels: 33, uv: 7);
+      RidePref.sport = Sport.bike;
+      final bike = hot.score;
+      RidePref.sport = Sport.walk;
+      expect(hot.score, lessThan(bike));
+      expect(mainProblem(hot), 'nắng nóng');
+    });
+    test('mưa như nhau; tiêu đề lời nhắc ghi đi bộ và nơi đi xa', () {
+      final wet = h(6, rain: 1.5, pop: 80);
+      RidePref.sport = Sport.bike;
+      final bike = wet.score;
+      RidePref.sport = Sport.walk;
+      expect(wet.score, bike);
+      final d = day([for (var i = 4; i < 20; i++) h(i)]);
+      final (t, _) = planMessage(Forecast(DateTime(2026, 12, 19), 11.94, 108.44, [d]), d,
+          const RidePref(270, 420), place: 'Đà Lạt');
+      expect(t, 'Dự báo buổi đi bộ – Đà Lạt CN 20/12, 4:30–7:00');
+    });
+  });
+
   test('chọn khung giờ: ưu tiên giờ đạp quen khi trời đều tốt', () {
     final d = day([
       for (var i = 0; i < 24; i++) h(i, light: i >= 6 && i <= 17),

@@ -67,7 +67,40 @@ class Forecast {
 
 // ---------------------------------------------------------------- chấm điểm
 
-/// Điểm đạp xe một giờ (0–10): trừ dần theo mưa, nóng, lạnh, gió, UV, bụi, dông, trời tối.
+/// Chấm cho đạp xe hay đi bộ (đặt theo lựa chọn trên màn Dự báo / chạy nền)
+enum Sport { bike, walk }
+
+extension SportX on Sport {
+  /// "đạp" / "đi bộ" – ghép câu: "giờ đạp", "buổi đi bộ"
+  String get verb => this == Sport.walk ? 'đi bộ' : 'đạp';
+
+  /// "đạp xe" / "đi bộ"
+  String get noun => this == Sport.walk ? 'đi bộ' : 'đạp xe';
+}
+
+// Mức trừ điểm theo môn: đi bộ ít bị gió ảnh hưởng, nhưng ở ngoài nắng lâu hơn (nóng, UV trừ nặng hơn)
+bool get _walk => RidePref.sport == Sport.walk;
+
+double _heatPen(HourFc h) => _walk
+    ? (h.feels > 30 ? min(6.0, (h.feels - 30) * 1.0) : 0)
+    : (h.feels > 31 ? min(5.0, (h.feels - 31) * 0.8) : 0);
+
+double _coldPen(HourFc h) => _walk
+    ? (h.temp < 15 ? min(3.0, (15 - h.temp) * 0.5) : 0)
+    : (h.temp < 17 ? min(3.0, (17 - h.temp) * 0.5) : 0);
+
+double _windPen(HourFc h) => _walk
+    ? (h.wind > 35 ? min(2.0, (h.wind - 35) * 0.15) : 0) + (h.gust > 55 ? 1 : 0)
+    : (h.wind > 22 ? min(3.0, (h.wind - 22) * 0.2) : 0) +
+          (h.gust > 40 ? 1.5 : 0);
+
+double _uvPen(HourFc h) => h.uv >= 8
+    ? (_walk ? 3 : 2)
+    : h.uv >= 6
+    ? (_walk ? 1.5 : 1)
+    : 0;
+
+/// Điểm đạp xe / đi bộ một giờ (0–10): trừ dần theo mưa, nóng, lạnh, gió, UV, bụi, dông, trời tối.
 double hourScore(HourFc h) {
   var s = 10.0;
   // Mưa: lấy mức nặng hơn giữa lượng mưa và khả năng mưa
@@ -89,15 +122,7 @@ double hourScore(HourFc h) {
       : 0.0;
   s -= max(rainPen, popPen);
   if (h.code >= 95) s -= 6; // dông
-  if (h.feels > 31) s -= min(5.0, (h.feels - 31) * 0.8); // nóng
-  if (h.temp < 17) s -= min(3.0, (17 - h.temp) * 0.5); // lạnh
-  if (h.wind > 22) s -= min(3.0, (h.wind - 22) * 0.2); // gió mạnh
-  if (h.gust > 40) s -= 1.5;
-  if (h.uv >= 8) {
-    s -= 2;
-  } else if (h.uv >= 6) {
-    s -= 1;
-  }
+  s -= _heatPen(h) + _coldPen(h) + _windPen(h) + _uvPen(h);
   final q = h.aqi;
   if (q != null) {
     if (q > 150) {
@@ -152,20 +177,10 @@ String? mainProblem(HourFc h) {
       'mưa',
     ),
     (h.code >= 95 ? 6 : 0, 'dông'),
-    (h.feels > 31 ? (h.feels - 31) * 0.8 : 0, 'nắng nóng'),
-    (h.temp < 17 ? (17 - h.temp) * 0.5 : 0, 'lạnh'),
-    (
-      h.wind > 22 ? (h.wind - 22) * 0.2 + (h.gust > 40 ? 1.5 : 0) : 0,
-      'gió mạnh',
-    ),
-    (
-      h.uv >= 8
-          ? 2
-          : h.uv >= 6
-          ? 1
-          : 0,
-      'UV cao',
-    ),
+    (_heatPen(h), 'nắng nóng'),
+    (_coldPen(h), 'lạnh'),
+    (_windPen(h), 'gió mạnh'),
+    (_uvPen(h), 'UV cao'),
     ((h.aqi ?? 0) > 100 ? 2 : 0, 'bụi mịn'),
   ]..sort((a, b) => b.$1.compareTo(a.$1));
   return p.first.$1 >= 1 ? p.first.$2 : null;
@@ -178,6 +193,9 @@ class RidePref {
 
   /// Giờ đạp đang dùng để chấm điểm (đặt từ Cài đặt khi mở app / đổi giờ / chạy nền)
   static RidePref current = const RidePref(270, 420);
+
+  /// Đang chấm cho đạp xe hay đi bộ
+  static Sport sport = Sport.bike;
 
   /// Giờ [t] (khung t..t+1h) có chạm khoảng giờ đạp không
   bool covers(DateTime t) {
@@ -513,8 +531,16 @@ String windowLine2(RideWindow w, DayFc d) {
 
 /// Lời nhắc cho buổi đạp ngày [d], giờ [pref]: (tiêu đề, nội dung).
 /// Buổi đó xấu thì gợi ý giờ khác trong ngày, hoặc ngày gần đó đẹp hơn.
-(String, String) planMessage(Forecast fc, DayFc d, RidePref pref) {
-  final title = 'Dự báo buổi đạp ${dayShort(d.date)}, ${pref.text}';
+/// [place]: tên nơi xem dự báo (đi xa) – ghi vào tiêu đề.
+(String, String) planMessage(
+  Forecast fc,
+  DayFc d,
+  RidePref pref, {
+  String? place,
+}) {
+  final title =
+      'Dự báo buổi ${RidePref.sport.verb}${place == null ? '' : ' – $place'} '
+      '${dayShort(d.date)}, ${pref.text}';
   final w = prefWindow(d, pref);
   if (w != null && w.score >= 6.5) {
     final dark = w.hours.any((h) => !h.light);
@@ -536,7 +562,7 @@ String windowLine2(RideWindow w, DayFc d) {
   if (alt != null && alt.score >= 6.5) {
     return (
       title,
-      '$head Trong ngày nên đạp ${hm(alt.from)}–${hm(alt.to)} '
+      '$head Trong ngày nên ${RidePref.sport == Sport.walk ? 'đi' : 'đạp'} ${hm(alt.from)}–${hm(alt.to)} '
           '(${levelText(levelOf(alt.score)).toLowerCase()}): ${windowLine1(alt)}.',
     );
   }

@@ -2,9 +2,11 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../forecast.dart';
 import '../places.dart';
+import 'place_picker.dart';
 import '../settings.dart';
 import '../weather.dart';
 import '../widgets.dart';
@@ -56,8 +58,11 @@ class _ForecastScreenState extends State<ForecastScreen> {
 
   RidePref get _pref => RidePref(AppSettings.i.rideFrom, AppSettings.i.rideTo);
 
-  /// Vị trí: GPS (nếu đã có quyền / [ask] thì xin), không được thì nơi xem lần trước
+  /// Vị trí: nơi đã chọn (đi xa); không thì GPS (nếu đã có quyền / [ask] thì xin),
+  /// không được thì nơi xem lần trước
   Future<(double, double)?> _where(bool ask) async {
+    final chosen = AppSettings.i.fcPlace;
+    if (chosen != null) return (chosen.lat, chosen.lng);
     try {
       if (await Geolocator.isLocationServiceEnabled()) {
         var p = await Geolocator.checkPermission();
@@ -99,7 +104,8 @@ class _ForecastScreenState extends State<ForecastScreen> {
       return;
     }
     final fc = await loadForecast(at.$1, at.$2, useCache: false);
-    final place = await Geo.lookup(at.$1, at.$2);
+    final chosen = AppSettings.i.fcPlace;
+    final place = chosen != null ? null : await Geo.lookup(at.$1, at.$2);
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -112,7 +118,9 @@ class _ForecastScreenState extends State<ForecastScreen> {
         if (_fc == null)
           _msg = 'Không tải được dự báo (mất mạng?). Bấm Tải lại.';
       }
-      if (place != null) {
+      if (chosen != null) {
+        _place = chosen.name;
+      } else if (place != null) {
         _place = shortPlace(
           place.ward.isNotEmpty ? place.ward : place.province,
         );
@@ -148,19 +156,11 @@ class _ForecastScreenState extends State<ForecastScreen> {
   Widget build(BuildContext context) {
     final fc = _fc;
     return Scaffold(
+      // bàn phím mở trong bảng chọn nơi: màn phía sau giữ nguyên, không bị ép tràn chữ
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        title: const Text('Dự báo đạp xe'),
+        title: const Text('Dự báo thời tiết'),
         actions: [
-          if (_place != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Center(
-                child: Text(
-                  '📍 $_place',
-                  style: const TextStyle(fontSize: 13, color: Colors.white70),
-                ),
-              ),
-            ),
           IconButton(
             tooltip: 'Tải lại',
             onPressed: _loading ? null : () => _load(),
@@ -195,6 +195,12 @@ class _ForecastScreenState extends State<ForecastScreen> {
                               icon: const Icon(Icons.my_location),
                               label: const Text('Tải dự báo nơi tôi đang ở'),
                             ),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: _changePlace,
+                              icon: const Icon(Icons.travel_explore),
+                              label: const Text('Chọn nơi khác'),
+                            ),
                           ],
                         ),
                 ),
@@ -205,6 +211,96 @@ class _ForecastScreenState extends State<ForecastScreen> {
                 builder: (_, _) => _body(fc),
               ),
       ),
+    );
+  }
+
+  Future<void> _changePlace() async {
+    final fc = _fc;
+    final changed = await showPlacePicker(
+      context,
+      near: fc == null ? null : LatLng(fc.lat, fc.lng),
+    );
+    if (changed && mounted) {
+      setState(() {
+        _place = AppSettings.i.fcPlace?.name;
+        _fc = null; // tải lại cho nơi mới, không hiện dự báo nơi cũ
+      });
+      _load();
+    }
+  }
+
+  /// Hàng trên cùng: [📍 Đà Lạt  Đổi]  [🚴 | 🚶]
+  Widget _header() {
+    final s = AppSettings.i;
+    final away = s.fcPlace != null;
+    return Row(
+      children: [
+        Expanded(
+          child: Material(
+            color: away ? kAccent.withValues(alpha: 0.15) : kPanel,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _changePlace,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      away ? Icons.place : Icons.my_location,
+                      size: 20,
+                      color: kAccent,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        s.fcPlace?.short ?? _place ?? 'Tại chỗ',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'Đổi',
+                      style: TextStyle(
+                        color: kAccent,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SegmentedButton<Sport>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          segments: const [
+            ButtonSegment(
+              value: Sport.bike,
+              tooltip: 'Đạp xe',
+              icon: Icon(Icons.directions_bike),
+            ),
+            ButtonSegment(
+              value: Sport.walk,
+              tooltip: 'Đi bộ',
+              icon: Icon(Icons.directions_walk),
+            ),
+          ],
+          selected: {s.fcSport},
+          onSelectionChanged: (v) => s.update((x) => x.fcSport = v.first),
+        ),
+      ],
     );
   }
 
@@ -219,6 +315,8 @@ class _ForecastScreenState extends State<ForecastScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _header(),
+          const SizedBox(height: 6),
           if (next != null) _TopCard(next.$1, next.$2, now),
           const SizedBox(height: 8),
           PlanBox(fc: fc),
@@ -325,7 +423,7 @@ class _TopCard extends StatelessWidget {
         children: [
           Text(
             good
-                ? 'Giờ đạp tốt nhất sắp tới'
+                ? 'Giờ ${RidePref.sport.noun} tốt nhất sắp tới'
                 : 'Mấy ngày tới thời tiết không đẹp',
             style: const TextStyle(fontSize: 13, color: Colors.white60),
           ),
@@ -524,7 +622,7 @@ void showDayDetail(BuildContext context, DayFc d, RidePref pref) {
               ),
               Text(
                 'Mặt trời mọc ${hm(d.sunrise)}, lặn ${hm(d.sunset)}'
-                '${w == null ? '' : ' · nên đạp ${hm(w.from)}–${hm(w.to)}'}',
+                '${w == null ? '' : ' · nên ${RidePref.sport == Sport.walk ? 'đi' : 'đạp'} ${hm(w.from)}–${hm(w.to)}'}',
                 style: const TextStyle(fontSize: 14, color: Colors.white70),
               ),
               const SizedBox(height: 8),
