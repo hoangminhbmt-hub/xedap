@@ -71,10 +71,14 @@ Widget _lockGate(BuildContext context, Widget? child) => ListenableBuilder(
       ?child,
       if (AppLock.i.showing)
         Positioned.fill(
-          child: Navigator(
-            key: _lockNav,
-            onGenerateRoute: (_) =>
-                MaterialPageRoute(builder: (_) => const LockScreen()),
+          // HeroControllerScope.none: KHÔNG dùng chung bộ chuyển cảnh với app – nếu dùng chung,
+          // đóng màn khoá sẽ làm hỏng mọi màn / bảng mở sau đó (lỗi nút Tắt hẳn ở 1.13.0)
+          child: HeroControllerScope.none(
+            child: Navigator(
+              key: _lockNav,
+              onGenerateRoute: (_) =>
+                  MaterialPageRoute(builder: (_) => const LockScreen()),
+            ),
           ),
         ),
     ],
