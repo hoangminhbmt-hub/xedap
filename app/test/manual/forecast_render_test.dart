@@ -65,13 +65,13 @@ void main() {
       for (var k = 0; k < 6; k++) {
         await t.pump(const Duration(milliseconds: 100));
       }
-      await t.enterText(find.byType(TextField), 'Hội An');
+      await t.enterText(find.byType(TextField), Platform.environment['QUERY'] ?? 'Hội An');
       if (sheet == 'placekb') {
         // bàn phím đang mở (cao ~ 300 dp)
         t.view.viewInsets = const FakeViewPadding(bottom: 900);
       } else {
         await t.tap(find.text('Tìm'));
-        for (var k = 0; k < 12; k++) {
+        for (var k = 0; k < 40; k++) {
           await t.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
           await t.pump(const Duration(milliseconds: 100));
         }

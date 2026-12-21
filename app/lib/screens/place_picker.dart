@@ -27,6 +27,7 @@ class _PlaceSheet extends StatefulWidget {
 
 class _PlaceSheetState extends State<_PlaceSheet> {
   final _q = TextEditingController();
+  final _focus = FocusNode();
   List<FcPlace>? _found;
   bool _busy = false;
   String? _err;
@@ -34,7 +35,18 @@ class _PlaceSheetState extends State<_PlaceSheet> {
   @override
   void dispose() {
     _q.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  /// Nút ✕: xoá chữ và kết quả cũ, giữ bàn phím để gõ tên mới
+  void _clear() {
+    _q.clear();
+    setState(() {
+      _found = null;
+      _err = null;
+    });
+    _focus.requestFocus();
   }
 
   void _pick(FcPlace? p) {
@@ -60,7 +72,8 @@ class _PlaceSheetState extends State<_PlaceSheet> {
       _err = r == null
           ? 'Không tìm được (mất mạng?). Thử lại sau.'
           : r.isEmpty
-          ? 'Không thấy "${_q.text.trim()}". Thử tên khác, hoặc chọn trên bản đồ.'
+          ? 'Không thấy "${_q.text.trim()}". Thử gõ ngắn hơn (chỉ tên huyện, thị trấn), '
+                'hoặc chọn trên bản đồ.'
           : null;
     });
   }
@@ -178,22 +191,39 @@ class _PlaceSheetState extends State<_PlaceSheet> {
               const Padding(
                 padding: EdgeInsets.only(top: 14, bottom: 6),
                 child: Text(
-                  'Tìm nơi khác',
+                  'Tìm nơi khác – chỉ gõ tên nơi, không cần tên tỉnh',
                   style: TextStyle(fontSize: 15, color: Colors.white60),
                 ),
               ),
               Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _q,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (_) => _search(),
-                      style: const TextStyle(fontSize: 18),
-                      decoration: const InputDecoration(
-                        hintText: 'Gõ tên: Đà Lạt, Quy Nhơn…',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                    child: ValueListenableBuilder(
+                      valueListenable: _q,
+                      builder: (_, v, _) => TextField(
+                        controller: _q,
+                        focusNode: _focus,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _search(),
+                        style: const TextStyle(fontSize: 18),
+                        decoration: InputDecoration(
+                          hintText: 'Đà Lạt, Bù Đăng…',
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            12,
+                            14,
+                            4,
+                            14,
+                          ),
+                          suffixIcon: v.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Xoá để gõ tên khác',
+                                  onPressed: _clear,
+                                  icon: const Icon(Icons.cancel, size: 28),
+                                ),
+                        ),
                       ),
                     ),
                   ),

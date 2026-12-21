@@ -12,6 +12,8 @@ void main() {
     ('Hội An', 'Hội An'),
     ('Vũng Tàu', 'Vũng Tàu'),
     ('nha trang', 'Nha Trang'),
+    ('Bù Đăng Bình Phước', 'Đức Phong'),
+    ('Hội An Quảng Nam', 'Hội An'),
   ]) {
     test('tìm "$q"', () async {
       final r = await searchPlaces(q);

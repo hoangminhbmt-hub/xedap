@@ -39,7 +39,12 @@ String unaccent(String s) {
 }
 
 /// Kết quả tra cứu Open-Meteo -> danh sách nơi (Việt Nam trước, thành phố / thị xã trước)
-List<FcPlace> parseGeocode(List<Map<String, dynamic>> results) {
+/// [hint]: phần chữ bị bỏ khi tìm lại (thường là tên tỉnh) – nơi có tỉnh khớp được xếp lên đầu.
+List<FcPlace> parseGeocode(
+  List<Map<String, dynamic>> results, {
+  String hint = '',
+}) {
+  final h = unaccent(hint).toLowerCase().trim();
   final seen = <FcPlace>[];
   final scored = <(int, int, FcPlace)>[];
   var k = 0;
@@ -57,10 +62,15 @@ List<FcPlace> parseGeocode(List<Map<String, dynamic>> results) {
       (r['latitude'] as num).toDouble(),
       (r['longitude'] as num).toDouble(),
     );
-    if (seen.any((e) => e.same(p) || e.name == p.name)) continue; // trùng chỗ hoặc trùng tên
+    if (seen.any((e) => e.same(p) || e.name == p.name))
+      continue; // trùng chỗ hoặc trùng tên
     seen.add(p);
     final fc = r['feature_code'] as String? ?? '';
-    final rank = (cc == 'VN' ? 0 : 2) + (fc.startsWith('PPL') ? 0 : 1);
+    final a = unaccent(admin).toLowerCase();
+    final hit =
+        h.isNotEmpty && a.isNotEmpty && (a.contains(h) || h.contains(a));
+    final rank =
+        (hit ? 0 : 4) + (cc == 'VN' ? 0 : 2) + (fc.startsWith('PPL') ? 0 : 1);
     scored.add((rank, k++, p));
   }
   scored.sort(
@@ -69,10 +79,42 @@ List<FcPlace> parseGeocode(List<Map<String, dynamic>> results) {
   return [for (final s in scored) s.$3];
 }
 
-/// Tìm nơi theo tên (cần mạng). Tìm cả tên có dấu và không dấu (dữ liệu thường không dấu).
+/// Các lần tìm thử: dịch vụ chỉ nhận tên MỘT nơi, nên gõ kèm tỉnh ("Bù Đăng Bình Phước",
+/// "Bù Đăng, Bình Phước") thì bỏ dần chữ ở cuối: (tên tìm, phần bị bỏ).
+List<(String, String)> searchTries(String q) {
+  final parts = q.split(',');
+  final rest = parts.skip(1).join(' ').trim();
+  final words = parts.first
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  return [
+    // tên nhiều chữ thì giữ ít nhất 2 chữ (một chữ như "Bù" ra kết quả lung tung)
+    for (var n = words.length; n >= (words.length >= 2 ? 2 : 1); n--)
+      if (words.take(n).join(' ').length >= 2)
+        (
+          words.take(n).join(' '),
+          [...words.skip(n), if (rest.isNotEmpty) rest].join(' '),
+        ),
+  ];
+}
+
+/// Tìm nơi theo tên (cần mạng). Tìm cả tên có dấu và không dấu (dữ liệu thường không dấu);
+/// không ra thì bỏ dần chữ ở cuối (tên tỉnh) rồi tìm lại.
 Future<List<FcPlace>?> searchPlaces(String q) async {
   q = q.trim();
   if (q.length < 2) return const [];
+  var offline = true;
+  for (final (name, hint) in searchTries(q)) {
+    final r = await _search(name, hint);
+    if (r != null) offline = false;
+    if (r != null && r.isNotEmpty) return r;
+  }
+  return offline ? null : const [];
+}
+
+Future<List<FcPlace>?> _search(String q, String hint) async {
   Future<Map<String, dynamic>?> one(String name) => getJson(
     Uri.https('geocoding-api.open-meteo.com', '/v1/search', {
       'name': name,
@@ -87,5 +129,5 @@ Future<List<FcPlace>?> searchPlaces(String q) async {
     for (final r in res)
       for (final x in (r?['results'] as List?) ?? const [])
         (x as Map).cast<String, dynamic>(),
-  ]).take(8).toList();
+  ], hint: hint).take(8).toList();
 }
