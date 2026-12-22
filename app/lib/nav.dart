@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -361,16 +362,22 @@ Uri googleWeb(Vehicle v, LatLng b) =>
 // ---------------- Nhớ lựa chọn ----------------
 
 class NavPrefs {
+  /// Loại xe đang chọn, dùng chung cho mọi nút Google Maps
+  static final current = ValueNotifier(Vehicle.car);
+
   static Future<Vehicle> vehicle() async {
     final p = await SharedPreferences.getInstance();
-    return Vehicle.values[(p.getInt('navVehicle') ?? 0).clamp(
-      0,
-      Vehicle.values.length - 1,
-    )];
+    return current.value =
+        Vehicle.values[(p.getInt('navVehicle') ?? 0).clamp(
+          0,
+          Vehicle.values.length - 1,
+        )];
   }
 
-  static Future<void> setVehicle(Vehicle v) async =>
-      (await SharedPreferences.getInstance()).setInt('navVehicle', v.index);
+  static Future<void> setVehicle(Vehicle v) async {
+    current.value = v;
+    await (await SharedPreferences.getInstance()).setInt('navVehicle', v.index);
+  }
 
   static Future<bool> sound() async =>
       (await SharedPreferences.getInstance()).getBool('navSound') ?? true;

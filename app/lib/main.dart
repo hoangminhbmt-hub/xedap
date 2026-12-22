@@ -52,6 +52,8 @@ class _LockWatch with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden) {
       AppLock.i.left();
+    } else if (s == AppLifecycleState.resumed) {
+      AppLock.i.back();
     }
   }
 

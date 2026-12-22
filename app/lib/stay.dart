@@ -289,6 +289,28 @@ Uri bookLink(BookSite site, Stay s, String town, Trip t) {
 
 // ---------------- Lựa chọn của người dùng (lưu trong máy) ----------------
 
+/// Phòng người dùng báo là đã đặt (app không tự biết việc đặt và trả tiền)
+class Booked {
+  final Stay stay;
+  final DateTime from;
+  final int nights, guests;
+  const Booked(this.stay, this.from, this.nights, this.guests);
+  DateTime get to => DateTime(from.year, from.month, from.day + nights);
+
+  Map<String, dynamic> toJson() => {
+    's': stay.toJson(),
+    'f': isoDay(from),
+    'n': nights,
+    'g': guests,
+  };
+  factory Booked.fromJson(Map<String, dynamic> j) => Booked(
+    Stay.fromJson((j['s'] as Map).cast<String, dynamic>()),
+    DateTime.parse(j['f'] as String),
+    j['n'] as int,
+    j['g'] as int,
+  );
+}
+
 class Trip {
   FcPlace? place; // nơi muốn đạp xe
   int radius; // mét
@@ -296,6 +318,7 @@ class Trip {
   DateTime from;
   int nights, guests;
   List<Stay> saved;
+  List<Booked> booked; // gần ngày nhất trước
   Trip({
     this.place,
     this.radius = 3000,
@@ -304,6 +327,7 @@ class Trip {
     this.nights = 1,
     this.guests = 2,
     this.saved = const [],
+    this.booked = const [],
   });
 
   DateTime get to => DateTime(from.year, from.month, from.day + nights);
@@ -335,6 +359,17 @@ class Trip {
           for (final x in (j['saved'] as List?) ?? const [])
             Stay.fromJson((x as Map).cast<String, dynamic>()),
         ],
+        booked:
+            [
+                  for (final x in (j['booked'] as List?) ?? const [])
+                    Booked.fromJson((x as Map).cast<String, dynamic>()),
+                  // qua ngày trả phòng thì tự bỏ
+                ]
+                .where(
+                  (b) =>
+                      !b.to.isBefore(DateTime(now!.year, now.month, now.day)),
+                )
+                .toList(),
       );
     } catch (_) {
       return Trip(from: tomorrow(now));
@@ -353,9 +388,19 @@ class Trip {
         'nights': nights,
         'guests': guests,
         'saved': [for (final s in saved) s.toJson()],
+        'booked': [for (final b in booked) b.toJson()],
       }),
     );
   }
+
+  Booked? bookedAt(Stay s) => booked.where((b) => b.stay.same(s)).firstOrNull;
+
+  /// Đánh dấu đã đặt với ngày và số người đang chọn
+  void book(Stay s) => booked = [
+    ...booked.where((b) => !b.stay.same(s)),
+    Booked(s, from, nights, guests),
+  ]..sort((a, b) => a.from.compareTo(b.from));
+  void unbook(Stay s) => booked = booked.where((b) => !b.stay.same(s)).toList();
 
   bool isSaved(Stay s) => saved.any(s.same);
   void toggle(Stay s) => saved = isSaved(s)

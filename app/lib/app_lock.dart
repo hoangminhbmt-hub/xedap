@@ -203,10 +203,46 @@ class AppLock extends ChangeNotifier {
 
   /// App bị ẩn (tắt màn hình, sang app khác): khoá ngay – màn khoá che luôn ảnh
   /// trong danh sách app gần đây. Không tính lúc đang hỏi vân tay / mã điện thoại.
-  void left() {
+  void left([DateTime? now]) {
     if (_authing || !enabled || locked) return;
+    final t = _trust;
+    if (_away) return;
+    if (t != null) {
+      if ((now ?? DateTime.now()).difference(t).inSeconds < 10) {
+        _away = true;
+        return;
+      }
+      _trust = null;
+    }
     locked = true;
     notifyListeners();
+  }
+
+  static const trustMin = 15;
+  DateTime? _trust; // vừa bấm mở trang đặt phòng lúc này
+  bool _away = false; // đang ở trang đặt phòng
+
+  /// Sắp mở trang đặt phòng trong app: lần rời này chưa khoá, về trong 15 phút thì khỏi hỏi vân tay
+  void trustNext([DateTime? now]) {
+    _trust = now ?? DateTime.now();
+    _away = false;
+  }
+
+  /// Không mở được trang: thôi, rời app vẫn khoá ngay
+  void cancelTrust() {
+    if (!_away) _trust = null;
+  }
+
+  /// App hiện lại
+  void back([DateTime? now]) {
+    if (!_away) return;
+    final late = (now ?? DateTime.now()).difference(_trust!).inMinutes >= trustMin;
+    _away = false;
+    _trust = null;
+    if (late && enabled && !locked) {
+      locked = true;
+      notifyListeners();
+    }
   }
 
   /// Màn báo thức / té ngã: hiện trên màn khoá cho tới khi đóng

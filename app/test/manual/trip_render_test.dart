@@ -26,13 +26,15 @@ Future<void> _font(String family, List<String> files) async {
   await l.load();
 }
 
-/// Dựng mục Du lịch ra PNG (dữ liệu thật). W, H, SCALE, OUT, SCREEN=list|map|pick|dates|cal|stay|stay2|sheet|sheetfar|nav
+/// Dựng mục Du lịch ra PNG (dữ liệu thật). W, H, SCALE, OUT, SCREEN=list|map|pick|dates|cal|stay|stay2|sheet|sheetfar|nav|pickmap|booked|ask
 void main() {
   testWidgets('mục Du lịch (thủ công)', (t) async {
     HttpOverrides.global = null;
     SharedPreferences.setMockInitialValues({
       'trip': jsonEncode({
         'place': const FcPlace('Hồ Xuân Hương, Đà Lạt, Lâm Đồng', 11.9417, 108.4465).toJson(),
+        if (Platform.environment['SCREEN'] == 'booked')
+          'booked': [{'s': {'n': 'Ngoc Mai Guesthouse', 't': 'hostel', 'a': 11.9356437, 'o': 108.4328188}, 'f': '2099-12-23', 'n': 1, 'g': 2}],
         'saved': [{'n': 'Sammy', 't': 'hotel', 'a': 11.9356437, 'o': 108.4328188, 'p': '+84633545454'}],
       }),
     });
@@ -44,6 +46,9 @@ void main() {
     double env(String k, double d) => double.parse(Platform.environment[k] ?? '$d');
     t.view.physicalSize = Size(env('W', 320) * 3, env('H', 690) * 3);
     t.view.devicePixelRatio = 3;
+    // thanh trạng thái / thanh cử chỉ như máy thật
+    t.view.padding = const FakeViewPadding(top: 43 * 3, bottom: 14 * 3);
+    t.view.viewPadding = t.view.padding;
     t.platformDispatcher.textScaleFactorTestValue = env('SCALE', 1.5);
     Future<void> wait(bool Function() ok, {int max = 60}) async {
       for (var k = 0; k < max && !ok(); k++) {
@@ -91,6 +96,17 @@ void main() {
       await t.tap(find.text('Bản đồ'));
       await wait(() => false, max: 12);
     }
+    if (sc == 'pickmap') {
+      await t.tap(find.text('Bản đồ'));
+      await wait(() => false, max: 6);
+      await t.tapAt(t.getCenter(find.byIcon(Icons.directions_bike).last) + const Offset(-60, 10));
+      for (final m in find.byWidgetPredicate((w) => w is GestureDetector && w.behavior == HitTestBehavior.opaque).evaluate().take(40)) {
+        if (find.text('Booking').evaluate().isNotEmpty) break;
+        (m.widget as GestureDetector).onTap?.call();
+        await settle();
+      }
+      await wait(() => false, max: 8);
+    }
     if (sc == 'pick') {
       await t.tap(find.text('Đổi').first);
       await settle();
@@ -106,14 +122,23 @@ void main() {
         await settle();
       }
     }
-    if (sc.startsWith('stay')) {
+    if (sc.startsWith('stay') || sc == 'ask') {
       await t.tap(find.textContaining('Đã lưu ('));
       await settle();
       await t.ensureVisible(find.text('Sammy'));
       await t.tap(find.text('Sammy'));
       await settle();
-      await wait(() => find.text('leo dốc').evaluate().isNotEmpty);
+      await wait(() => find.textContaining('phút đạp xe').evaluate().isNotEmpty);
       await wait(() => false, max: 10);
+      if (sc == 'ask') {
+        BookBar.fakeOpen = (_) async => true;
+        await t.tap(find.text('Booking'));
+        await wait(() => false, max: 12);
+        for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+          t.binding.handleAppLifecycleStateChanged(s);
+        }
+        await settle();
+      }
       if (sc == 'stay2') {
         await t.drag(find.byType(ListView).last, const Offset(0, -900));
         await settle();

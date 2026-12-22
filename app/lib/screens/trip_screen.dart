@@ -6,7 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../fc_place.dart';
 import '../forecast.dart' show dayShort;
-import '../nav.dart' show NavPrefs, Vehicle, navBusy;
+import '../app_lock.dart';
+import '../nav.dart' show NavPrefs, navBusy;
 import '../poi.dart';
 import '../settings.dart';
 import '../stay.dart';
@@ -15,6 +16,11 @@ import 'nav_screen.dart';
 import 'place_picker.dart';
 
 const _dim = TextStyle(fontSize: 14, color: Colors.white60);
+const _step = TextStyle(
+  fontSize: 17,
+  fontWeight: FontWeight.w800,
+  color: kAccent,
+);
 const _big = TextStyle(fontSize: 17, fontWeight: FontWeight.w700);
 
 /// Mục Du lịch: chọn nơi đạp xe, khoảng cách, loại, ngày -> danh sách / bản đồ chỗ ở.
@@ -36,6 +42,7 @@ class _TripScreenState extends State<TripScreen> {
   @override
   void initState() {
     super.initState();
+    NavPrefs.vehicle();
     Trip.load().then((t) {
       if (!mounted) return;
       t.place ??= widget.here;
@@ -241,7 +248,78 @@ class _TripScreenState extends State<TripScreen> {
     );
   }
 
-  Widget _row(Trip t, Stay s, double d) => Padding(
+  Future<void> _unbook(Booked b) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Bỏ dấu đã đặt ở ${b.stay.name}?'),
+        content: const Text(
+          'Chỉ bỏ trong app này. Muốn huỷ phòng, bạn phải huỷ trên trang đã đặt.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Thôi', style: _big),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Bỏ dấu', style: _big),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) _set((t) => t.unbook(b.stay));
+  }
+
+  /// Phòng đã đặt: luôn nằm trên cùng, bấm một lần là Google Maps dẫn đi
+  Widget _bookedCard(Trip t, Booked b) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Material(
+      color: kPanel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: kStart, width: 2),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: t.place == null ? null : () => _open(b.stay),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.check_circle, color: kStart),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Phòng đã đặt',
+                      style: _big.copyWith(color: kStart),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Bỏ dấu đã đặt',
+                    onPressed: () => _unbook(b),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              Text(b.stay.name, style: _big),
+              Text(
+                '${dayShort(b.from)} – ${dayShort(b.to)}, ${b.guests} người',
+                style: _dim,
+              ),
+              const SizedBox(height: 8),
+              MapsButton(b.stay.pos),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _row(Trip t, Stay s, double d, {bool onMap = false}) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Material(
       color: kPanel,
@@ -261,7 +339,7 @@ class _TripScreenState extends State<TripScreen> {
                       children: [
                         Text(s.name, style: _big),
                         Text(
-                          '${s.typeText}${s.phone == null ? '' : ' · có số điện thoại'}',
+                          '${s.typeText}${s.phone == null || onMap ? '' : ' · có số điện thoại'}',
                           style: _dim,
                         ),
                       ],
@@ -284,7 +362,17 @@ class _TripScreenState extends State<TripScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              NavButton(s),
+              if (onMap) ...[
+                BookBar(
+                  s,
+                  t,
+                  key: ValueKey('${s.name}${s.lat}'),
+                  onChanged: () => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                MapsButton(s.pos),
+              ] else
+                NavButton(s),
             ],
           ),
         ),
@@ -302,6 +390,7 @@ class _TripScreenState extends State<TripScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            for (final b in t.booked) _bookedCard(t, b),
             _box(
               Icons.directions_bike,
               t.place?.short ?? 'Nơi muốn đạp xe',
@@ -453,7 +542,7 @@ class _TripScreenState extends State<TripScreen> {
                       style: _big,
                     ),
                   )
-                : _row(t, pick, straight(c, pick.pos)),
+                : _row(t, pick, straight(c, pick.pos), onMap: true),
           ),
         ),
       ],
@@ -633,19 +722,13 @@ class _StayScreenState extends State<StayScreen> {
   bool _routing = true, _finding = false;
   List<(Poi, double)>? _pois;
   late final Future<String?> _town;
-  Vehicle _v = Vehicle.car; // loại xe dùng gần nhất
-
-  Future<void> _loadVehicle() async {
-    final v = await NavPrefs.vehicle();
-    if (mounted) setState(() => _v = v);
-  }
 
   @override
   void initState() {
     super.initState();
     _loadRoute();
     _town = townOf(s.pos);
-    _loadVehicle();
+    NavPrefs.vehicle();
   }
 
   Future<void> _loadRoute() async {
@@ -669,23 +752,21 @@ class _StayScreenState extends State<StayScreen> {
     });
   }
 
-  void _snack(String m) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-
-  Future<void> _go(Uri u) async {
-    try {
-      if (await launchUrl(u, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-    if (mounted) _snack('Không mở được. Kiểm tra lại mạng hoặc trình duyệt.');
-  }
-
   /// Tên thành phố chưa tra xong thì chờ tối đa 3 giây, không có thì tìm bằng tên chỗ ở thôi
   Future<String> _townName() async =>
       await _town.timeout(const Duration(seconds: 3), onTimeout: () => null) ??
       '';
 
-  Future<void> _book(BookSite site) async =>
-      _go(bookLink(site, s, await _townName(), t));
+  Future<void> _dates() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: kPanel,
+      isScrollControlled: true,
+      builder: (_) => TripDates(t),
+    );
+    t.save();
+    if (mounted) setState(() {});
+  }
 
   Future<void> _forecast() async {
     final town = await _townName();
@@ -695,30 +776,6 @@ class _StayScreenState extends State<StayScreen> {
     );
     Navigator.pop(context, true);
   }
-
-  Widget _num(String v, String name) => Expanded(
-    child: Column(
-      children: [
-        Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 5),
-          alignment: Alignment.center,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              v,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                color: kAccent,
-              ),
-            ),
-          ),
-        ),
-        FittedBox(child: Text(name, style: _dim)),
-      ],
-    ),
-  );
 
   Widget _panel(Widget child) => Container(
     width: double.infinity,
@@ -742,51 +799,19 @@ class _StayScreenState extends State<StayScreen> {
     ),
   );
 
-  Widget _site(BookSite site, String name, String sub) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: FilledButton(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(58),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      ),
-      onPressed: () => _book(site),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                Text(sub, style: const TextStyle(fontSize: 13)),
-              ],
-            ),
-          ),
-          const Icon(Icons.open_in_new),
-        ],
-      ),
-    ),
-  );
-
   Widget _map() {
     final r = _r;
     final pts = r?.points ?? [_from, s.pos];
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
-        height: 220,
+        height: 150,
         child: FlutterMap(
           key: ValueKey(r != null), // có đường thì canh lại khung
           options: MapOptions(
             initialCameraFit: CameraFit.coordinates(
               coordinates: [...pts, _from, s.pos],
-              padding: const EdgeInsets.all(30),
+              padding: const EdgeInsets.all(24),
               maxZoom: 17,
             ),
           ),
@@ -843,16 +868,34 @@ class _StayScreenState extends State<StayScreen> {
     final on = t.isSaved(s);
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 0,
+        title: Text(
+          s.name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 19,
+            height: 1.1,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
         actions: [
-          TextButton.icon(
+          TextButton(
             onPressed: () {
               setState(() => t.toggle(s));
               t.save();
             },
-            icon: Icon(on ? Icons.star : Icons.star_border),
-            label: Text(
-              on ? 'Đã lưu' : 'Lưu',
-              style: const TextStyle(fontSize: 15),
+            child: FittedBox(
+              child: Column(
+                children: [
+                  Icon(on ? Icons.star : Icons.star_border, size: 26),
+                  Text(
+                    on ? 'Đã lưu' : 'Lưu',
+                    textScaler: TextScaler.noScaling,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -860,78 +903,109 @@ class _StayScreenState extends State<StayScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
         children: [
-          Text(
-            s.name,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-          ),
-          Text('${s.typeText} · từ ${t.place!.short} về', style: _dim),
-          const SizedBox(height: 8),
           _map(),
           const SizedBox(height: 8),
-          NavButton(s, big: true, onClosed: _loadVehicle),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(54),
-            ),
-            onPressed: () async {
-              if (!await openGoogle(_v, s.pos) && mounted) {
-                _snack('Không mở được Google Maps trên máy này.');
-              }
-            },
-            icon: Icon(vehicleIcon(_v)),
-            label: FittedBox(
+          if (r != null)
+            FittedBox(
+              fit: BoxFit.scaleDown,
               child: Text(
-                'Google Maps (${_v.label.toLowerCase()})',
-                style: _big,
+                '${kmText(r.meters)} · ~${r.minutes} phút đạp xe · leo ${r.climb.round()} m',
+                style: _big.copyWith(color: kAccent),
               ),
+            )
+          else if (_routing)
+            const Text('Đang tính đường đạp xe…', style: _big)
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Đường chim bay: ${kmText(straight(_from, s.pos))}',
+                    style: _big,
+                  ),
+                ),
+                TextButton(
+                  onPressed: _loadRoute,
+                  child: const Text('Tính lại', style: _big),
+                ),
+              ],
+            ),
+          const SizedBox(height: 8),
+          _panel(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  onTap: _dates,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Đặt phòng', style: _step),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '${dayShort(t.from)} – ${dayShort(t.to)}, ${t.guests} người',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.edit_calendar, color: kAccent, size: 30),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                BookBar(s, t, town: _town, onChanged: () => setState(() {})),
+              ],
             ),
           ),
           const SizedBox(height: 8),
           _panel(
-            _routing
-                ? const Text('Đang tính đường đạp xe…', style: _big)
-                : r != null
-                ? Row(
-                    children: [
-                      _num(kmText(r.meters), 'đường đi'),
-                      _num('~${r.minutes} phút', 'đạp xe'),
-                      _num('${r.climb.round()} m', 'leo dốc'),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Chưa tính được đường đi. Đường chim bay: '
-                        '${kmText(straight(_from, s.pos))}.',
-                        style: _big,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Dẫn đường', style: _step),
+                const SizedBox(height: 8),
+                const VehicleRow(),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: MapsButton(s.pos, showVehicle: false),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(50),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => startNav(
+                          context,
+                          s.name,
+                          s.pos,
+                          NavPrefs.current.value,
+                        ),
+                        child: const FittedBox(
+                          child: Text('Trong app', style: _big),
+                        ),
                       ),
-                      TextButton(
-                        onPressed: _loadRoute,
-                        child: const Text('Thử lại', style: _big),
-                      ),
-                    ],
-                  ),
-          ),
-          _head('Xem giá và đặt phòng'),
-          Text(
-            '${dayShort(t.from)} – ${dayShort(t.to)}, ${t.guests} người',
-            style: _big,
-          ),
-          const SizedBox(height: 8),
-          _site(BookSite.booking, 'Booking.com', 'Có sẵn tên, ngày, số người'),
-          _site(BookSite.google, 'Google', 'So giá, chọn lại ngày'),
-          _site(BookSite.agoda, 'Agoda', 'Tìm qua Google, chọn lại ngày'),
-          if (s.phone != null)
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(54),
-              ),
-              onPressed: () => _go(Uri(scheme: 'tel', path: s.phone)),
-              icon: const Icon(Icons.call),
-              label: FittedBox(child: Text('Gọi ${s.phone}', style: _big)),
+                    ),
+                  ],
+                ),
+              ],
             ),
+          ),
           if (r != null) ...[
             _head('Địa điểm dọc đường'),
             _panel(
@@ -991,7 +1065,9 @@ class _StayScreenState extends State<StayScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          const Text(
+          Text(
+            '${s.typeText}. Số km tính từ ${t.place!.short}. '
+            'Booking có sẵn ngày và số người; Google và Agoda thì chọn lại ngày. '
             'Vị trí, tên lấy từ bản đồ OpenStreetMap, có thể cũ. Hãy xem kỹ tên và địa chỉ '
             'trên trang đặt phòng trước khi trả tiền.',
             style: _dim,
@@ -1002,25 +1078,246 @@ class _StayScreenState extends State<StayScreen> {
   }
 }
 
-/// Nút "Chỉ đường" đến chỗ ở, mở bảng chọn ô tô / xe máy / xe đạp / đi bộ
+/// Hàng nút đặt phòng: Booking, Google, Agoda, gọi điện. Mở trang ngay trong app;
+/// quay về thì hỏi đã đặt chưa, để ghim lên đầu mục Tìm chỗ ở.
+class BookBar extends StatefulWidget {
+  final Stay s;
+  final Trip t;
+  final Future<String?>? town;
+  final VoidCallback onChanged;
+  const BookBar(
+    this.s,
+    this.t, {
+    required this.onChanged,
+    this.town,
+    super.key,
+  });
+
+  /// Để thử trên máy tính: thay việc mở trang thật
+  @visibleForTesting
+  static Future<bool> Function(Uri)? fakeOpen;
+  @override
+  State<BookBar> createState() => _BookBarState();
+}
+
+class _BookBarState extends State<BookBar> {
+  late final Future<String?> _town = widget.town ?? townOf(widget.s.pos);
+  AppLifecycleListener? _life;
+  bool _opening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _town; // tra tên thành phố sẵn, khỏi chờ lúc bấm
+  }
+
+  @override
+  void dispose() {
+    _life?.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _launch(Uri u, bool inApp) async {
+    final f = BookBar.fakeOpen;
+    if (f != null) return f(u);
+    for (final m in [
+      if (inApp) LaunchMode.inAppBrowserView,
+      LaunchMode.externalApplication,
+    ]) {
+      try {
+        if (await launchUrl(u, mode: m)) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  Future<void> _go(Future<Uri> Function() link, {bool inApp = true}) async {
+    if (_opening) return;
+    _opening = true;
+    final u = await link();
+    if (!mounted) return;
+    // chờ app bị che rồi hiện lại = người dùng vừa từ trang đặt phòng / cuộc gọi về
+    var gone = false;
+    _life?.dispose();
+    _life = AppLifecycleListener(
+      onHide: () => gone = true,
+      onResume: () {
+        if (!gone) return;
+        _life?.dispose();
+        _life = null;
+        _ask();
+      },
+    );
+    if (inApp) AppLock.i.trustNext();
+    final ok = await _launch(u, inApp);
+    _opening = false;
+    if (ok || !mounted) return;
+    AppLock.i.cancelTrust();
+    _life?.dispose();
+    _life = null;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Không mở được. Kiểm tra lại mạng hoặc trình duyệt.'),
+      ),
+    );
+  }
+
+  Future<void> _ask() async {
+    if (!mounted || widget.t.bookedAt(widget.s) != null) return;
+    final t = widget.t;
+    final yes = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kPanel,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Đã đặt phòng ở ${widget.s.name} chưa?',
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${dayShort(t.from)} – ${dayShort(t.to)}, ${t.guests} người. '
+                'Bấm "Đã đặt" để ghim lên đầu mục Tìm chỗ ở.',
+                style: _dim,
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                  backgroundColor: kStart,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('Đã đặt', style: _big),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                ),
+                onPressed: () => Navigator.pop(c, false),
+                child: const Text('Chưa', style: _big),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (yes != true) return;
+    t.book(widget.s);
+    await t.save();
+    if (mounted) widget.onChanged();
+  }
+
+  Future<Uri> _link(BookSite site) async => bookLink(
+    site,
+    widget.s,
+    await _town.timeout(const Duration(seconds: 3), onTimeout: () => null) ??
+        '',
+    widget.t,
+  );
+
+  Widget _btn(BookSite site, String name) => Expanded(
+    child: Padding(
+      padding: EdgeInsets.only(left: site == BookSite.booking ? 0 : 6),
+      child: FilledButton(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(50),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        onPressed: () => _go(() => _link(site)),
+        child: FittedBox(child: Text(name, style: _big)),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final b = widget.t.bookedAt(widget.s);
+    final ph = widget.s.phone;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (b != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              '✓ Đã đặt ${dayShort(b.from)} – ${dayShort(b.to)}',
+              style: _big.copyWith(color: kStart),
+            ),
+          ),
+        Row(
+          children: [
+            _btn(BookSite.booking, 'Booking'),
+            _btn(BookSite.google, 'Google'),
+            _btn(BookSite.agoda, 'Agoda'),
+            if (ph != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: SizedBox(
+                  width: 54,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(50),
+                      padding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () => _go(
+                      () async => Uri(scheme: 'tel', path: ph),
+                      inApp: false,
+                    ),
+                    child: const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.call, size: 22),
+                        Text(
+                          'Gọi',
+                          textScaler: TextScaler.noScaling,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Nút "Chỉ đường" trong danh sách, mở bảng chọn ô tô / xe máy / xe đạp / đi bộ
 class NavButton extends StatelessWidget {
   final Stay s;
-  final bool big;
-  final VoidCallback? onClosed;
-  const NavButton(this.s, {this.big = false, this.onClosed, super.key});
+  const NavButton(this.s, {super.key});
   @override
   Widget build(BuildContext context) => FilledButton.icon(
     style: FilledButton.styleFrom(
-      minimumSize: Size.fromHeight(big ? 56 : 46),
+      minimumSize: const Size.fromHeight(46),
       backgroundColor: kStart,
       foregroundColor: Colors.black,
     ),
-    onPressed: () async {
-      await showNavSheet(context, s.name, s.pos);
-      onClosed?.call();
-    },
+    onPressed: () => showNavSheet(context, s.name, s.pos),
     icon: const Icon(Icons.navigation),
-    label: Text(big ? 'Chỉ đường đến đây' : 'Chỉ đường', style: _big),
+    label: const Text('Chỉ đường', style: _big),
   );
 }
 

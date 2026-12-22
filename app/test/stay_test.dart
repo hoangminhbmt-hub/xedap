@@ -155,4 +155,89 @@ void main() {
     expect(result, true);
     expect(AppSettings.i.fcPlace!.name, 'Sammy');
   });
+
+  test('phòng đã đặt: lưu, xếp theo ngày, tự bỏ sau ngày trả phòng', () async {
+    SharedPreferences.setMockInitialValues({});
+    const a = Stay('A', 'hotel', 11.9, 108.4), b = Stay('B', 'hotel', 11.8, 108.4);
+    final t = Trip(from: DateTime(2026, 12, 30), nights: 2, guests: 3)..book(a);
+    t.from = DateTime(2026, 12, 24);
+    t
+      ..book(b)
+      ..book(b);
+    expect(t.booked.map((x) => x.stay.name), ['B', 'A']);
+    await t.save();
+    expect((await Trip.load(DateTime(2026, 12, 26, 9))).booked.length, 2);
+    final u = await Trip.load(DateTime(2026, 12, 27));
+    expect((u.booked.single.stay.name, u.booked.single.guests), ('A', 3));
+    u.unbook(a);
+    expect(u.booked, isEmpty);
+  });
+
+  testWidgets('đặt phòng: mở trang, quay về thì hỏi, bấm Đã đặt thì ghim lên đầu', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view.physicalSize = const Size(900, 1800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final opened = <Uri>[];
+    var works = false;
+    BookBar.fakeOpen = (u) async {
+      opened.add(u);
+      return works;
+    };
+    addTearDown(() => BookBar.fakeOpen = null);
+    final trip = Trip(from: DateTime(2030, 1, 1), place: const FcPlace('Hồ Xuân Hương, Đà Lạt', 11.94, 108.44))
+      ..toggle(const Stay('Sammy', 'hotel', 11.9356, 108.4328, phone: '0906473322'));
+    await trip.save();
+    void life(AppLifecycleState s) => t.binding.handleAppLifecycleStateChanged(s);
+    Future<void> awayAndBack() async {
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        life(s);
+      }
+      await t.pumpAndSettle();
+    }
+
+    await t.pumpWidget(const MaterialApp(home: TripScreen()));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Đã lưu ('));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sammy'));
+    await t.pumpAndSettle();
+
+    // không mở được trang: báo, không hỏi
+    await t.tap(find.text('Booking'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Không mở được'), findsOneWidget);
+    await awayAndBack();
+    expect(find.textContaining('Đã đặt phòng ở'), findsNothing);
+
+    works = true;
+    await t.tap(find.text('Booking'));
+    await t.pumpAndSettle();
+    expect(opened.last.host, 'www.booking.com');
+    expect(find.textContaining('Đã đặt phòng ở'), findsNothing, reason: 'chưa rời app');
+    await awayAndBack();
+    await t.tap(find.text('Chưa'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('✓ Đã đặt'), findsNothing);
+    await awayAndBack();
+    expect(find.textContaining('Đã đặt phòng ở'), findsNothing, reason: 'chỉ hỏi một lần');
+
+    await t.tap(find.text('Gọi'));
+    await t.pumpAndSettle();
+    expect(opened.last.scheme, 'tel');
+    await awayAndBack();
+    await t.tap(find.text('Đã đặt'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('✓ Đã đặt'), findsOneWidget);
+
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    expect(find.text('Phòng đã đặt'), findsOneWidget);
+    expect((await Trip.load(DateTime(2029))).booked.single.stay.name, 'Sammy');
+    await t.tap(find.byTooltip('Bỏ dấu đã đặt'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Bỏ dấu'));
+    await t.pumpAndSettle();
+    expect(find.text('Phòng đã đặt'), findsNothing);
+  });
 }

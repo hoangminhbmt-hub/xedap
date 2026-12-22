@@ -46,6 +46,190 @@ Future<bool> openGoogle(Vehicle v, LatLng dest) async {
   return false;
 }
 
+/// Vị trí hiện tại, hoặc câu báo lỗi
+Future<(LatLng?, String?)> myPosition() async {
+  final e = await Tracker.i.ensurePermission();
+  if (e != null) return (null, e);
+  try {
+    final p = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+    ).timeout(const Duration(seconds: 15));
+    return (LatLng(p.latitude, p.longitude), null);
+  } catch (_) {
+    try {
+      final p = await Geolocator.getLastKnownPosition();
+      if (p != null) return (LatLng(p.latitude, p.longitude), null);
+    } catch (_) {}
+  }
+  return (null, 'Chưa bắt được GPS. Ra chỗ thoáng rồi bấm lại.');
+}
+
+/// Dẫn trong app luôn với loại xe [v], không qua bảng chọn
+Future<void> startNav(
+  BuildContext context,
+  String name,
+  LatLng dest,
+  Vehicle v,
+) async {
+  final nav = Navigator.of(context);
+  final snack = ScaffoldMessenger.of(context);
+  var stopped = false;
+  navBusy = true;
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => AlertDialog(
+      content: const Row(
+        children: [
+          CircularProgressIndicator(),
+          SizedBox(width: 18),
+          Expanded(child: Text('Đang tính đường…', style: _big)),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => nav.pop(),
+          child: const Text('Thôi', style: _big),
+        ),
+      ],
+    ),
+  ).then((_) => stopped = true);
+  String? err;
+  NavRoute? r;
+  try {
+    final (me, e) = await myPosition();
+    err = e;
+    if (me != null && !stopped) {
+      if (tooFar(v, const Distance()(me, dest))) {
+        err = 'Xa quá, hãy chọn ô tô hoặc xe máy.';
+      } else {
+        r = await fetchNav(v, me, dest);
+        if (r == null) {
+          err = 'Chưa tính được đường. Bạn thử lại, hoặc bấm Google Maps.';
+        }
+      }
+    }
+  } finally {
+    navBusy = false;
+  }
+  if (stopped || !nav.mounted) return;
+  nav.pop();
+  if (r == null) {
+    snack.showSnackBar(SnackBar(content: Text(err ?? 'Chưa tính được đường.')));
+    return;
+  }
+  if (r.banned > 50) {
+    snack.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 8),
+        content: Text(
+          'Chú ý: đường này có ${distText(r.banned)} cấm xe máy. Nên dùng Google Maps.',
+        ),
+      ),
+    );
+  }
+  nav.push(
+    MaterialPageRoute<void>(builder: (_) => NavScreen(name, dest, v, r!)),
+  );
+}
+
+/// Nút Google Maps, theo loại xe đang chọn. Bấm một lần là dẫn đường.
+class MapsButton extends StatelessWidget {
+  final LatLng dest;
+  final bool showVehicle; // ghi "(ô tô)" khi trên màn không có hàng chọn xe
+  const MapsButton(this.dest, {this.showVehicle = true, super.key});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: NavPrefs.current,
+    builder: (context, v, _) => FilledButton.icon(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(50),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        backgroundColor: kStart,
+        foregroundColor: Colors.black,
+      ),
+      onPressed: () async {
+        final snack = ScaffoldMessenger.of(context);
+        if (!await openGoogle(v, dest)) {
+          snack.showSnackBar(
+            const SnackBar(
+              content: Text('Không mở được Google Maps trên máy này.'),
+            ),
+          );
+        }
+      },
+      icon: Icon(vehicleIcon(v)),
+      label: FittedBox(
+        child: Text(
+          showVehicle
+              ? 'Google Maps (${v.label.toLowerCase()})'
+              : 'Google Maps',
+          style: _big,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Hàng bốn hình: ô tô, xe máy, xe đạp, đi bộ
+class VehicleRow extends StatelessWidget {
+  const VehicleRow({super.key});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: NavPrefs.current,
+    builder: (_, cur, _) => Row(
+      children: [
+        for (final v in Vehicle.values)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(left: v.index == 0 ? 0 : 6),
+              child: Semantics(
+                selected: v == cur,
+                button: true,
+                label: v.label,
+                child: Material(
+                  color: v == cur ? kStart : Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: v == cur ? kStart : Colors.white38),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => NavPrefs.setVehicle(v),
+                    child: SizedBox(
+                      height: 52,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            vehicleIcon(v),
+                            size: 26,
+                            color: v == cur ? Colors.black : Colors.white,
+                          ),
+                          FittedBox(
+                            child: Text(
+                              v.label,
+                              textScaler: TextScaler.noScaling,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: v == cur ? Colors.black : Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
 /// Bảng chọn xe rồi chỉ đường đến [dest].
 Future<void> showNavSheet(BuildContext context, String name, LatLng dest) =>
     showModalBottomSheet<void>(
@@ -93,31 +277,13 @@ class _NavSheetState extends State<NavSheet> {
     setState(() => _err = null);
     var me = widget.start;
     if (me == null) {
-      final e = await Tracker.i.ensurePermission();
-      if (e != null) {
-        if (mounted) setState(() => _err = e);
+      final (p, e) = await myPosition();
+      if (!mounted) return;
+      if (p == null) {
+        setState(() => _err = e);
         return;
       }
-      try {
-        final p = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-          ),
-        ).timeout(const Duration(seconds: 15));
-        me = LatLng(p.latitude, p.longitude);
-      } catch (_) {
-        try {
-          final p = await Geolocator.getLastKnownPosition();
-          if (p != null) me = LatLng(p.latitude, p.longitude);
-        } catch (_) {}
-      }
-    }
-    if (!mounted) return;
-    if (me == null) {
-      setState(
-        () => _err = 'Chưa bắt được GPS. Ra chỗ thoáng rồi bấm Thử lại.',
-      );
-      return;
+      me = p;
     }
     // máy chủ từ chối khi hỏi nhiều đường xa cùng lúc -> hỏi lần lượt, xe đang chọn trước
     final order = [_v, ...Vehicle.values.where((v) => v != _v)];

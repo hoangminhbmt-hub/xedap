@@ -61,4 +61,36 @@ void main() {
     expect(l.locked, isFalse);
     expect(l.showing, isFalse);
   });
+
+  test('trang đặt phòng: đi dưới 15 phút khỏi khoá, lâu hơn thì khoá', () {
+    DateTime at(int sec) => t0.add(Duration(seconds: sec));
+    l.locked = false;
+    l.trustNext(t0);
+    l.left(at(1));
+    l.left(at(1)); // hidden rồi paused
+    expect(l.locked, isFalse);
+    l.back(at(600));
+    expect(l.locked, isFalse);
+    // lần rời sau: khoá ngay như thường
+    l.left(at(605));
+    expect(l.locked, isTrue);
+
+    l.locked = false;
+    l.trustNext(t0);
+    l.left(at(1));
+    l.back(at(16 * 60));
+    expect(l.locked, isTrue);
+  });
+
+  test('bấm đặt phòng mà không mở được, hoặc để lâu mới rời: vẫn khoá ngay', () {
+    l.locked = false;
+    l.trustNext(t0);
+    l.cancelTrust();
+    l.left(t0.add(const Duration(seconds: 1)));
+    expect(l.locked, isTrue);
+    l.locked = false;
+    l.trustNext(t0);
+    l.left(t0.add(const Duration(seconds: 30)));
+    expect(l.locked, isTrue);
+  });
 }
