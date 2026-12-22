@@ -236,6 +236,7 @@ class Tracker extends ChangeNotifier {
       movingSec,
       Heart.i.bpm,
       limit: s.hrLimit,
+      meters: distance,
       walk: s.mode.isWalk,
     );
     if (say != null && s.hrWarn) Voice.say(say);

@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../guard.dart';
+import '../format.dart';
 import '../heart.dart';
+import '../models.dart';
 import '../settings.dart';
+import '../tracker.dart';
 import '../widgets.dart';
 
 const _title = TextStyle(fontSize: 18, fontWeight: FontWeight.w800);
@@ -672,4 +675,207 @@ class _HrPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_HrPainter old) => old.log != log;
+}
+
+/// Bảng nhịp tim từng đoạn. [live]: đang đi – đoạn mới nhất nằm trên cùng.
+class HeartStages extends StatelessWidget {
+  final List<HrPoint> points;
+  final int maxHr;
+  final bool walk, live;
+  const HeartStages(
+    this.points, {
+    super.key,
+    this.maxHr = 0,
+    this.walk = false,
+    this.live = false,
+  });
+
+  static String _n(double v) =>
+      (v - v.round()).abs() < 0.05 ? '${v.round()}' : fmtNum(v);
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: AppSettings.i,
+    builder: (context, _) {
+      final hasKm = points.isNotEmpty && points.last.m >= 0;
+      final byKm = AppSettings.i.hrByKm && hasKm;
+      final min = walk ? 5 : 10, meters = walk ? 500 : 5000;
+      final l = hrStages(points, min: min, meters: byKm ? meters : null);
+      final top = live ? null : hardest(l);
+
+      String span(HrStage s, bool now) {
+        // phút lẻ cuối chuyến làm tròn, km giữ một số lẻ
+        final to = byKm ? _n(s.to) : '${s.to.round()}';
+        return '${_n(s.from)}–${now ? 'nay' : to}';
+      }
+
+      Widget cell(String t, int flex, {TextStyle? style, bool left = false}) =>
+          Expanded(
+            flex: flex,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+                child: Text(t, maxLines: 1, style: style),
+              ),
+            ),
+          );
+
+      Widget row(HrStage s, bool now) {
+        const v = TextStyle(
+          fontSize: 18,
+          fontFeatures: [FontFeature.tabularFigures()],
+        );
+        final a = s.avg;
+        return Container(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+          decoration: BoxDecoration(
+            color: now ? Colors.white10 : null,
+            border: const Border(top: BorderSide(color: Colors.white12)),
+          ),
+          child: Row(
+            children: [
+              cell(span(s, now), 30, style: v, left: true),
+              cell(s.kmh == null ? '–' : fmtNum(s.kmh!), 22, style: v),
+              cell(
+                a == null ? '–' : '$a',
+                25,
+                style: v.copyWith(
+                  fontWeight: FontWeight.w900,
+                  color: a == null || maxHr <= 0
+                      ? null
+                      : HrZone.of(a, maxHr).color,
+                ),
+              ),
+              cell(s.peak == null ? '–' : '${s.peak}', 25, style: v),
+            ],
+          ),
+        );
+      }
+
+      Widget pick(String t, bool km) {
+        final on = byKm == km;
+        return Expanded(
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              backgroundColor: on ? kStart : null,
+              foregroundColor: on ? Colors.black : Colors.white,
+            ),
+            onPressed: () => AppSettings.i.update((x) => x.hrByKm = km),
+            child: FittedBox(
+              child: Text(
+                t,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!live)
+            const Text(
+              'Nhịp tim từng đoạn',
+              style: TextStyle(color: kAccent, fontWeight: FontWeight.w800),
+            ),
+          const SizedBox(height: 8),
+          if (hasKm)
+            Row(
+              children: [
+                pick('$min phút', false),
+                const SizedBox(width: 10),
+                pick(walk ? '500 m' : '5 km', true),
+              ],
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
+            child: Row(
+              children: [
+                cell(byKm ? 'Km' : 'Phút', 30, style: _dim, left: true),
+                cell('km/h', 22, style: _dim),
+                cell('Nhịp TB', 25, style: _dim),
+                cell('Cao nhất', 25, style: _dim),
+              ],
+            ),
+          ),
+          if (l.isEmpty) const Text('Chưa có số liệu.', style: _dim),
+          for (var i = 0; i < l.length; i++)
+            if (live) row(l[l.length - 1 - i], i == 0) else row(l[i], false),
+          if (top != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Nặng nhất: ${byKm ? 'km' : 'phút'} ${span(top, false)}, '
+              'trung bình ${top.avg} nhịp',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          ],
+          if (maxHr <= 0)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Nhập năm sinh ở Cài đặt > Cảm biến tim để số nhịp có màu theo mức.',
+                style: _dim,
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// Chạm dòng nhịp tim lúc đang đi: nhịp hiện tại và bảng từng đoạn
+class HeartStagesScreen extends StatelessWidget {
+  const HeartStagesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([Tracker.i, Heart.i, AppSettings.i]),
+    builder: (context, _) {
+      final s = AppSettings.i, t = Tracker.i;
+      final maxHr = s.birthYear == 0 ? 0 : maxHrOf(s.birthYear);
+      return Scaffold(
+        appBar: AppBar(
+          title: const FittedBox(child: Text('Nhịp tim từng đoạn')),
+          actions: [
+            IconButton(
+              tooltip: 'Cảm biến tim',
+              icon: const Icon(Icons.settings, color: kAccent),
+              onPressed: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const HeartScreen())),
+            ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+          children: [
+            HeartBar(
+              bpm: Heart.i.bpm,
+              status: heartText(Heart.i),
+              limit: s.hrLimit,
+              maxHr: maxHr,
+            ),
+            HeartStages(
+              t.hr.points,
+              maxHr: maxHr,
+              walk: s.mode.isWalk,
+              live: true,
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Đoạn đang đi nằm trên cùng. Không tính lúc dừng. '
+              'Dấu – là đoạn mất tín hiệu dây đeo.',
+              style: _dim,
+            ),
+          ],
+        ),
+      );
+    },
+  );
 }

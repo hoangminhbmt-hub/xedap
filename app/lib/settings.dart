@@ -42,6 +42,7 @@ class AppSettings extends ChangeNotifier {
   int hrLimit = 0; // báo khi vượt (nhịp/phút), 0 = chưa đặt
   bool hrLimitSet = false; // người dùng tự chỉnh mức báo
   bool hrWarn = true, hrSay = true;
+  bool hrByKm = false; // bảng nhịp tim chia đoạn theo quãng đường
 
   // Đọc địa danh khi sang địa bàn mới: 0 tắt, 1 chỉ tỉnh/thành, 2 cả phường/xã
   int placeVoiceBike = 2, placeVoiceMoto = 1;
@@ -112,6 +113,7 @@ class AppSettings extends ChangeNotifier {
       hrLimitSet = p.getBool('hrLimitSet') ?? false;
       hrWarn = p.getBool('hrWarn') ?? true;
       hrSay = p.getBool('hrSay') ?? true;
+      hrByKm = p.getBool('hrByKm') ?? false;
       placeVoiceBike = p.getInt('placeVoiceBike') ?? placeVoiceBike;
       placeVoiceMoto = p.getInt('placeVoiceMoto') ?? placeVoiceMoto;
       rideFrom = p.getInt('rideFrom') ?? rideFrom;
@@ -208,6 +210,7 @@ class AppSettings extends ChangeNotifier {
       p.setBool('hrLimitSet', hrLimitSet);
       p.setBool('hrWarn', hrWarn);
       p.setBool('hrSay', hrSay);
+      p.setBool('hrByKm', hrByKm);
       p.setInt('placeVoiceBike', placeVoiceBike);
       p.setInt('placeVoiceMoto', placeVoiceMoto);
       p.setInt('rideFrom', rideFrom);

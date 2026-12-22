@@ -12,7 +12,7 @@ import '../storage.dart';
 import '../widgets.dart';
 import '../segments.dart';
 import 'route_map_screen.dart';
-import 'heart_screen.dart' show HeartSummary;
+import 'heart_screen.dart' show HeartStages, HeartSummary;
 import 'share_screen.dart';
 
 class SummaryScreen extends StatefulWidget {
@@ -507,7 +507,22 @@ class _SummaryScreenState extends State<SummaryScreen> {
             ),
           if (r.mode.isWalk) _walkSegments(r),
           _route(r),
-          if (r.heart != null) HeartSummary(r.heart!),
+          if (r.heart != null) ...[
+            HeartSummary(r.heart!),
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: kPanel,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: HeartStages(
+                r.heart!.points,
+                maxHr: r.heart!.maxHr,
+                walk: r.mode.isWalk,
+              ),
+            ),
+          ],
           if (r.weather != null)
             Container(
               width: double.infinity,

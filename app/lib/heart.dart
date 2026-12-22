@@ -39,13 +39,74 @@ enum HrZone {
 /// Mức báo gợi ý: nơi bắt đầu mức Nặng, làm tròn 5 nhịp
 int suggestLimit(int maxHr) => (maxHr * 0.77 / 5).round() * 5;
 
-/// Nhịp tim của một chuyến: mẫu 5 giây một lần (giây đang đi, nhịp)
+/// Một lần ghi, 5 giây một lần: giây đang đi, mét đã đi (-1 = không rõ),
+/// nhịp lúc đó và nhịp cao nhất trong 5 giây (0 = mất tín hiệu)
+typedef HrPoint = ({int t, int m, int bpm, int hi});
+
+/// Một đoạn trong bảng: từ–đến (phút hoặc km), tốc độ, nhịp trung bình, cao nhất
+typedef HrStage = ({double from, double to, double? kmh, int? avg, int? peak});
+
+/// Chia chuyến thành từng đoạn theo [min] phút hoặc [meters] mét.
+List<HrStage> hrStages(List<HrPoint> pts, {int min = 10, int? meters}) {
+  final out = <HrStage>[];
+  if (pts.isEmpty || (meters != null && pts.last.m < 0)) return out;
+  final size = meters ?? min * 60;
+  final unit = meters == null ? 60 : 1000;
+  int pos(HrPoint p) => meters == null ? p.t : p.m;
+  var a = 0;
+  while (a < pts.length) {
+    final k = pos(pts[a]) ~/ size;
+    var b = a;
+    while (b < pts.length && pos(pts[b]) ~/ size == k) {
+      b++;
+    }
+    // đoạn cuối quá ngắn (dưới 30 giây) thì gộp vào đoạn trước
+    if (b < pts.length && pts.last.t - pts[b].t < 30) b = pts.length;
+    final last = b >= pts.length;
+    final end = last ? pts.last : pts[b];
+    final sec = end.t - pts[a].t, m = end.m - pts[a].m;
+    final hr = [
+      for (final p in pts.getRange(a, b))
+        if (p.bpm > 0) p,
+    ];
+    out.add((
+      from: k * size / unit,
+      to: last ? pos(end) / unit : (k + 1) * size / unit,
+      kmh: sec > 0 && pts[a].m >= 0 ? m / sec * 3.6 : null,
+      // vài nhịp lẻ tẻ thì không đủ để tính trung bình
+      avg: hr.length < 3
+          ? null
+          : (hr.fold(0, (x, p) => x + p.bpm) / hr.length).round(),
+      peak: hr.length < 3 ? null : hr.map((p) => p.hi).reduce(max),
+    ));
+    a = b;
+  }
+  return out;
+}
+
+/// Đoạn có nhịp trung bình cao nhất; null khi chưa đủ hai đoạn để so
+HrStage? hardest(List<HrStage> l) {
+  final ok = [
+    for (final s in l)
+      if (s.avg != null) s,
+  ];
+  if (ok.length < 2) return null;
+  return ok.reduce((a, b) => b.avg! > a.avg! ? b : a);
+}
+
+/// Nhịp tim của một chuyến
 class HrLog {
-  final List<(int, int)> samples;
+  final List<HrPoint> points;
   final int peak;
   final int limit; // mức báo lúc đi, 0 = không đặt
   final int maxHr; // nhịp tối đa ước tính, 0 = chưa có năm sinh
-  const HrLog(this.samples, {this.peak = 0, this.limit = 0, this.maxHr = 0});
+  HrLog(this.points, {this.peak = 0, this.limit = 0, this.maxHr = 0});
+
+  /// Các lần có nhịp: (giây đang đi, nhịp)
+  late final List<(int, int)> samples = [
+    for (final p in points)
+      if (p.bpm > 0) (p.t, p.bpm),
+  ];
 
   static const step = 5, gap = 15;
 
@@ -68,8 +129,8 @@ class HrLog {
   }
 
   Map<String, dynamic> toJson() => {
-    's': [
-      for (final (t, b) in samples) ...[t, b],
+    'd': [
+      for (final p in points) ...[p.t, p.m, p.bpm, p.hi],
     ],
     'p': peak,
     'l': limit,
@@ -77,11 +138,20 @@ class HrLog {
   };
 
   factory HrLog.fromJson(Map<String, dynamic> j) {
-    final s = (j['s'] as List).cast<num>();
+    final d = (j['d'] as List?)?.cast<num>().map((e) => e.toInt()).toList();
+    // bản 1.17.0 chỉ ghi giây và nhịp, không có quãng đường
+    final s = ((j['s'] as List?) ?? const [])
+        .cast<num>()
+        .map((e) => e.toInt())
+        .toList();
     return HrLog(
       [
-        for (var i = 0; i + 1 < s.length; i += 2)
-          (s[i].toInt(), s[i + 1].toInt()),
+        if (d != null)
+          for (var i = 0; i + 3 < d.length; i += 4)
+            (t: d[i], m: d[i + 1], bpm: d[i + 2], hi: d[i + 3])
+        else
+          for (var i = 0; i + 1 < s.length; i += 2)
+            (t: s[i], m: -1, bpm: s[i + 1], hi: s[i + 1]),
       ],
       peak: j['p'] as int? ?? 0,
       limit: j['l'] as int? ?? 0,
@@ -92,9 +162,9 @@ class HrLog {
 
 /// Ghi nhịp tim trong chuyến và quyết định lúc nào cần nói. Không đụng tới Bluetooth nên thử được.
 class HrTrack {
-  final samples = <(int, int)>[];
+  final points = <HrPoint>[];
   int peak = 0;
-  int _next = 0;
+  int _next = 0, _hi = 0;
   DateTime? _overSince, _said, _lostSince;
   bool _seen = false, _lostSaid = false;
 
@@ -105,14 +175,21 @@ class HrTrack {
 
   bool get seen => _seen;
 
-  /// Gọi mỗi giây. [moving] = giây đang đi; trả câu cần đọc (nếu có).
+  /// Gọi mỗi giây. [moving] = giây đang đi, [meters] = quãng đường; trả câu cần đọc (nếu có).
   String? feed(
     DateTime now,
     int moving,
     int? bpm, {
     required int limit,
+    double meters = 0,
     bool walk = false,
   }) {
+    _hi = max(_hi, bpm ?? 0);
+    if (moving >= _next) {
+      points.add((t: moving, m: meters.round(), bpm: bpm ?? 0, hi: _hi));
+      _next = moving + HrLog.step;
+      _hi = 0;
+    }
     if (bpm == null) {
       _overSince = null;
       if (!_seen || _lostSaid) return null;
@@ -125,10 +202,6 @@ class HrTrack {
     _lostSince = null;
     _lostSaid = false;
     peak = max(peak, bpm);
-    if (moving >= _next) {
-      samples.add((moving, bpm));
-      _next = moving + HrLog.step;
-    }
     if (limit <= 0 || bpm <= limit) {
       _overSince = null;
       return null;
@@ -141,9 +214,9 @@ class HrTrack {
         'Bạn nên ${walk ? 'đi' : 'đạp'} chậm lại.';
   }
 
-  HrLog? log({required int limit, required int maxHr}) => samples.isEmpty
-      ? null
-      : HrLog(List.of(samples), peak: peak, limit: limit, maxHr: maxHr);
+  HrLog? log({required int limit, required int maxHr}) => _seen
+      ? HrLog(List.of(points), peak: peak, limit: limit, maxHr: maxHr)
+      : null;
 }
 
 /// Dây đeo ngực đo nhịp tim (XOSS, Magene…) – phần Bluetooth ở HeartLink.kt.

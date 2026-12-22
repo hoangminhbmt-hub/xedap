@@ -431,7 +431,9 @@ class _RideScreenState extends State<RideScreen> {
               onTap: Heart.i.state == 'btoff'
                   ? Guard.i.enableBt
                   : () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const HeartScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => const HeartStagesScreen(),
+                      ),
                     ),
             ),
             const SizedBox(height: 8),
@@ -568,7 +570,9 @@ class _RideScreenState extends State<RideScreen> {
               onTap: Heart.i.state == 'btoff'
                   ? Guard.i.enableBt
                   : () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const HeartScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => const HeartStagesScreen(),
+                      ),
                     ),
             ),
             const SizedBox(height: 8),

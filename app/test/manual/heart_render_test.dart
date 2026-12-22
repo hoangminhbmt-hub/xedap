@@ -20,7 +20,7 @@ import 'package:hanh_trinh/tracker.dart';
 import 'package:hanh_trinh/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Dựng các màn nhịp tim ra PNG. OUT, SCREEN=setup|ride|walk|sum, SCALE, BPM (0 = đang tìm), H
+/// Dựng các màn nhịp tim ra PNG. OUT, SCREEN=setup|ride|walk|stages|sum, SCALE, BPM (0 = đang tìm), H
 void main() {
   testWidgets('dựng màn nhịp tim ra PNG (thủ công)', (t) async {
     final e = Platform.environment;
@@ -46,7 +46,7 @@ void main() {
         await x.load();
       }
     });
-    if (sc == 'ride' || sc == 'walk') {
+    if (sc == 'ride' || sc == 'walk' || sc == 'stages') {
       final tr = Tracker.i;
       tr.state = TrackState.running;
       tr.startTime = DateTime.now().subtract(const Duration(minutes: 31));
@@ -55,7 +55,10 @@ void main() {
       tr.maxKmh = 27.4;
       tr.kcal = 212;
       tr.movingSecForTest = 1880;
-      tr.hr.feed(DateTime.now(), 0, 100, limit: 0);
+      final d = Sharing.demoRide().heart!.points;
+      for (final p in d.where((p) => p.t <= 1880)) {
+        tr.hr.feed(DateTime.now(), p.t, p.bpm, limit: 0, meters: p.m.toDouble());
+      }
       tr.places.add(PlaceMark('Tân Lợi', 'Đắk Lắk', 0, 12.68, 108.04, DateTime.now(), 'Đường Lê Duẩn'));
     }
     t.view.physicalSize = Size(320 * 3, double.parse(e['H'] ?? '693') * 3);
@@ -77,8 +80,14 @@ void main() {
         ),
         home: switch (sc) {
           'setup' => const HeartScreen(),
+          'stages' => const HeartStagesScreen(),
           'sum' => Scaffold(
-              body: SafeArea(child: SingleChildScrollView(child: HeartSummary(Sharing.demoRide().heart!)))),
+              body: SafeArea(child: SingleChildScrollView(child: Column(children: [
+                for (final h in [Sharing.demoRide().heart!]) ...[
+                  HeartSummary(h),
+                  Padding(padding: const EdgeInsets.all(16), child: HeartStages(h.points, maxHr: h.maxHr)),
+                ],
+              ])))),
           _ => Scaffold(
               body: const RideScreen(),
               bottomNavigationBar: NavigationBar(destinations: const [

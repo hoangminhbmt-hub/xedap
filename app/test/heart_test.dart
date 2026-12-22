@@ -68,7 +68,7 @@ void main() {
       for (var s = 0; s < 60; s++) {
         h.feed(t0.add(Duration(seconds: s)), s < 20 ? s : 20, 100, limit: 0);
       }
-      expect(h.samples.map((e) => e.$1), [0, 5, 10, 15, 20]);
+      expect(h.points.map((e) => e.t), [0, 5, 10, 15, 20]);
     });
   });
 
@@ -86,7 +86,9 @@ void main() {
   });
 
   test('khoảng mất tín hiệu không tính vào phút từng mức', () {
-    const l = HrLog([(0, 100), (5, 100), (600, 100)], maxHr: 162);
+    final l = HrLog([
+      for (final t in [0, 5, 600]) (t: t, m: 0, bpm: 100, hi: 100),
+    ], maxHr: 162);
     expect(l.zones[HrZone.easy], 15);
   });
 
@@ -149,6 +151,77 @@ void main() {
     await t.pumpAndSettle();
     expect(calls.last, 'disconnect');
     expect(Heart.i.paired, isFalse);
+  });
+
+  group('từng đoạn', () {
+    /// Đi [sec] giây, 5 m mỗi giây (18 km/h)
+    List<HrPoint> pts(int sec, int Function(int) bpm) => [
+      for (var t = 0; t <= sec; t += 5) (t: t, m: t * 5, bpm: bpm(t), hi: bpm(t) == 0 ? 0 : bpm(t) + 3),
+    ];
+
+    test('theo phút: tốc độ, trung bình, cao nhất, đoạn cuối lẻ', () {
+      final l = hrStages(pts(1500, (t) => t < 600 ? 100 : t < 1200 ? 134 : 110));
+      expect(l.map((s) => (s.from, s.to)), [(0, 10), (10, 20), (20, 25)]);
+      expect(l.map((s) => s.avg), [100, 134, 110]);
+      expect(l.map((s) => s.peak), [103, 137, 113]);
+      for (final s in l) {
+        expect(s.kmh, closeTo(18, 0.01));
+      }
+      expect(hardest(l)!.from, 10);
+    });
+
+    test('theo km', () {
+      final l = hrStages(pts(1500, (t) => 100), meters: 5000);
+      expect(l.map((s) => (s.from, s.to)), [(0, 5), (5, 7.5)]);
+    });
+
+    test('vừa sang đoạn mới dưới 30 giây thì gộp, không ra đoạn 0 phút', () {
+      expect(hrStages(pts(600, (t) => 100)).length, 1);
+      expect(hrStages(pts(620, (t) => 100)).length, 1);
+      expect(hrStages(pts(630, (t) => 100)).length, 2);
+      expect(hrStages([]), isEmpty);
+      expect(hrStages(pts(0, (t) => 100)).single.kmh, isNull);
+    });
+
+    test('đoạn mất tín hiệu: để trống nhịp, vẫn có tốc độ', () {
+      final l = hrStages(pts(1800, (t) => t >= 600 && t < 1200 ? 0 : 100));
+      expect(l.map((s) => s.avg), [100, null, 100]);
+      expect(l[1].peak, isNull);
+      expect(l[1].kmh, closeTo(18, 0.01));
+    });
+
+    test('nhịp cao nhất giữa hai lần ghi không bị bỏ sót', () {
+      final h = HrTrack();
+      for (var s = 0; s <= 60; s++) {
+        h.feed(DateTime(2026).add(Duration(seconds: s)), s, s == 33 ? 150 : 100, limit: 0, meters: s * 5.0);
+      }
+      expect(hrStages(h.points).single.peak, 150);
+      expect(h.peak, 150);
+    });
+
+    test('chuyến ghi bằng 1.17.0 (không có quãng đường) vẫn đọc được', () {
+      final l = HrLog.fromJson({'s': [for (var t = 0; t <= 900; t += 5) ...[t, 110]], 'p': 112});
+      expect(l.avg, 110);
+      expect(hrStages(l.points).map((s) => s.kmh), [null, null]);
+      expect(hrStages(l.points, meters: 5000), isEmpty);
+    });
+
+    testWidgets('bảng: đổi phút / km, đang đi thì đoạn mới trên cùng', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      await AppSettings.i.load();
+      final p = pts(1500, (t) => t < 600 ? 100 : 134);
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: HeartStages(p, maxHr: 162)))));
+      expect(find.text('0–10'), findsOneWidget);
+      expect(find.textContaining('Nặng nhất: phút 10–20'), findsOneWidget);
+      await t.tap(find.text('5 km'));
+      await t.pump();
+      expect(find.text('5–7,5'), findsOneWidget);
+      AppSettings.i.update((x) => x.hrByKm = false);
+      await t.pumpWidget(MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: HeartStages(p, maxHr: 162, live: true, walk: true)))));
+      expect(find.text('500 m'), findsOneWidget);
+      expect(t.getTopLeft(find.text('20–nay')).dy, lessThan(t.getTopLeft(find.text('0–5')).dy));
+    });
   });
 
   testWidgets('dòng nhịp tim: mức, vượt mức, mất tín hiệu', (t) async {

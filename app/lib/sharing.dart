@@ -10,7 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'format.dart';
 import 'elevation.dart';
-import 'heart.dart' show HrLog;
+import 'heart.dart' show HrLog, HrPoint;
 import 'models.dart';
 import 'places.dart';
 
@@ -155,6 +155,7 @@ class Sharing {
     final rnd = Random(7);
     final start = DateTime.now().subtract(const Duration(hours: 1));
     final pts = <TrackPoint>[];
+    final km = <(int, double)>[]; // giây, mét
     const n = 480;
     const rKm = 1.9;
     var t = start;
@@ -172,6 +173,7 @@ class Sharing {
         dist += d;
         t = t.add(Duration(milliseconds: (d / (kmh / 3.6) * 1000).round()));
       }
+      km.add((t.difference(start).inSeconds, dist));
       maxKmh = max(maxKmh, kmh);
       pts.add(TrackPoint(la, lo, alt, kmh / 3.6, t));
       prevLat = la;
@@ -179,18 +181,21 @@ class Sharing {
     }
     final sec = t.difference(start).inSeconds;
     // nhịp tim giả để xem thử khung nhịp tim khi chưa có dây đeo
-    final hr = [
-      for (var s = 0; s <= sec; s += HrLog.step)
-        (
-          s,
+    var at = 0;
+    final hr = <HrPoint>[];
+    for (var s = 0; s <= sec; s += HrLog.step) {
+      while (at < km.length - 1 && km[at].$1 < s) {
+        at++;
+      }
+      final b =
           (118 - 40 * exp(-s / 150) + 14 * sin(s / 190) + rnd.nextInt(4))
-              .round(),
-        ),
-    ];
+              .round();
+      hr.add((t: s, m: km[at].$2.round(), bpm: b, hi: b));
+    }
     return Ride(
       heart: HrLog(
         hr,
-        peak: hr.map((e) => e.$2).reduce(max),
+        peak: hr.map((e) => e.hi).reduce(max),
         limit: 130,
         maxHr: 166,
       ),
