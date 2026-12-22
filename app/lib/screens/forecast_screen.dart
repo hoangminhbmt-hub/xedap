@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../fc_place.dart';
 import '../forecast.dart';
 import '../places.dart';
 import 'place_picker.dart';
@@ -11,6 +12,7 @@ import '../settings.dart';
 import '../weather.dart';
 import '../widgets.dart';
 import 'radar_screen.dart';
+import 'trip_screen.dart';
 import 'plan_box.dart';
 
 /// Màu theo mức: xanh tốt, vàng được, đỏ nên tránh
@@ -229,6 +231,56 @@ class _ForecastScreenState extends State<ForecastScreen> {
     }
   }
 
+  /// Mục Du lịch: tìm chỗ ở quanh nơi muốn đạp xe
+  Future<void> _trip() async {
+    final fc = _fc;
+    final here =
+        AppSettings.i.fcPlace ??
+        (fc == null ? null : FcPlace(_place ?? 'Tại chỗ', fc.lat, fc.lng));
+    final changed = await Navigator.of(context)
+        .push<bool>(MaterialPageRoute(builder: (_) => TripScreen(here: here)));
+    if (changed == true && mounted) {
+      setState(() {
+        _place = AppSettings.i.fcPlace?.name;
+        _fc = null;
+      });
+      _load();
+    }
+  }
+
+  /// Nút dưới cùng: hình trên, chữ dưới
+  Widget _bottomBtn(IconData icon, String text, VoidCallback tap) => Expanded(
+    child: SizedBox(
+      height: 58,
+      child: FilledButton.tonal(
+        style: FilledButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        onPressed: tap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 24),
+            // cỡ chữ cố định để ba nút đều nhau
+            FittedBox(
+              child: Text(
+                text,
+                textScaler: TextScaler.noScaling,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   /// Hàng trên cùng: [📍 Đà Lạt  Đổi]  [🚴 | 🚶]
   Widget _header() {
     final s = AppSettings.i;
@@ -360,34 +412,22 @@ class _ForecastScreenState extends State<ForecastScreen> {
           ),
           Row(
             children: [
-              Expanded(
-                child: SizedBox(
-                  height: 54,
-                  child: FilledButton.tonalIcon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => RadarScreen(lat: fc.lat, lng: fc.lng),
-                      ),
-                    ),
-                    icon: const Icon(Icons.radar),
-                    label: const FittedBox(
-                      child: Text('Ra-đa mưa', style: TextStyle(fontSize: 16)),
-                    ),
+              _bottomBtn(
+                Icons.radar,
+                'Ra-đa mưa',
+                () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => RadarScreen(lat: fc.lat, lng: fc.lng),
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SizedBox(
-                  height: 54,
-                  child: FilledButton.icon(
-                    onPressed: () => showLongRange(context, days, _pref),
-                    icon: const Icon(Icons.date_range),
-                    label: const FittedBox(
-                      child: Text('16 ngày', style: TextStyle(fontSize: 16)),
-                    ),
-                  ),
-                ),
+              const SizedBox(width: 8),
+              _bottomBtn(Icons.hotel, 'Tìm chỗ ở', _trip),
+              const SizedBox(width: 8),
+              _bottomBtn(
+                Icons.date_range,
+                '16 ngày',
+                () => showLongRange(context, days, _pref),
               ),
             ],
           ),

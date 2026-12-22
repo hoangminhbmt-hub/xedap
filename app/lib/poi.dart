@@ -96,8 +96,14 @@ Future<List<Poi>?> fetchPois(List<LatLng> route, {int radius = 70}) async {
       'nwr($a)[name][natural=water];'
       ');out center tags 300;';
 
-  // Hỏi cùng lúc cả 3 máy chủ, lấy kết quả của máy trả lời được trước
-  Future<List<Poi>?> ask(String host) async {
+  final e = await overpass(q);
+  return e == null ? null : _parse(e, route);
+}
+
+/// Hỏi cùng lúc các máy chủ OpenStreetMap (Overpass), lấy kết quả của máy trả lời được trước.
+/// null = không máy nào trả lời được.
+Future<List?> overpass(String q) {
+  Future<List?> ask(String host) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final req = await client.postUrl(Uri.https(host, '/api/interpreter'));
@@ -108,7 +114,9 @@ Future<List<Poi>?> fetchPois(List<LatLng> route, {int radius = 70}) async {
       if (res.statusCode != 200) return null;
       final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
       final j = jsonDecode(body) as Map<String, dynamic>;
-      return _parse((j['elements'] as List?) ?? [], route);
+      final e = (j['elements'] as List?) ?? [];
+      // máy chủ quá tải: trả rỗng kèm "remark" -> coi như lỗi, chờ máy khác
+      return e.isEmpty && j['remark'] != null ? null : e;
     } catch (_) {
       return null;
     } finally {
@@ -116,7 +124,7 @@ Future<List<Poi>?> fetchPois(List<LatLng> route, {int radius = 70}) async {
     }
   }
 
-  final done = Completer<List<Poi>?>();
+  final done = Completer<List?>();
   var left = _servers.length;
   for (final host in _servers) {
     ask(host).then((r) {

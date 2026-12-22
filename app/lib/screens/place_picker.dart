@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import '../fc_place.dart';
 import '../places.dart';
 import '../settings.dart';
+import '../stay.dart' show searchSpots;
 import '../widgets.dart';
 
 /// Bảng "Xem dự báo ở đâu?": vị trí điện thoại / nơi đã lưu / tìm theo tên / chọn trên bản đồ.
@@ -18,9 +19,24 @@ Future<bool> showPlacePicker(BuildContext context, {LatLng? near}) async =>
     ) ==
     true;
 
+/// Mục Du lịch: chọn nơi muốn đạp xe (không đổi nơi xem dự báo). null = không chọn.
+Future<FcPlace?> pickRidePlace(
+  BuildContext context, {
+  FcPlace? here,
+  FcPlace? current,
+  LatLng? near,
+}) => showModalBottomSheet<FcPlace>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: kBg,
+  builder: (_) => _PlaceSheet(near, ride: true, here: here, current: current),
+);
+
 class _PlaceSheet extends StatefulWidget {
   final LatLng? near;
-  const _PlaceSheet(this.near);
+  final bool ride; // chọn nơi đạp xe (mục Du lịch) thay vì nơi xem dự báo
+  final FcPlace? here, current;
+  const _PlaceSheet(this.near, {this.ride = false, this.here, this.current});
   @override
   State<_PlaceSheet> createState() => _PlaceSheetState();
 }
@@ -50,6 +66,10 @@ class _PlaceSheetState extends State<_PlaceSheet> {
   }
 
   void _pick(FcPlace? p) {
+    if (widget.ride) {
+      Navigator.pop(context, p);
+      return;
+    }
     AppSettings.i.choosePlace(p);
     Navigator.pop(context, true);
   }
@@ -64,7 +84,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
       _busy = true;
       _err = null;
     });
-    final r = await searchPlaces(_q.text);
+    final r = await (widget.ride ? searchSpots : searchPlaces)(_q.text);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -134,7 +154,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
   @override
   Widget build(BuildContext context) {
     final s = AppSettings.i;
-    final cur = s.fcPlace;
+    final cur = widget.ride ? widget.current : s.fcPlace;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
@@ -146,17 +166,28 @@ class _PlaceSheetState extends State<_PlaceSheet> {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
             children: [
-              const Text(
-                'Xem dự báo ở đâu?',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+              Text(
+                widget.ride ? 'Muốn đạp xe ở đâu?' : 'Xem dự báo ở đâu?',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
               const SizedBox(height: 10),
-              _tile(
-                '📱 Vị trí điện thoại',
-                sub: 'Nơi bạn đang đứng (mặc định)',
-                on: cur == null,
-                onTap: () => _pick(null),
-              ),
+              if (!widget.ride)
+                _tile(
+                  '📱 Vị trí điện thoại',
+                  sub: 'Nơi bạn đang đứng (mặc định)',
+                  on: cur == null,
+                  onTap: () => _pick(null),
+                )
+              else if (widget.here != null)
+                _tile(
+                  '☀️ ${widget.here!.name}',
+                  sub: 'Nơi đang xem dự báo',
+                  on: cur != null && cur.same(widget.here!),
+                  onTap: () => _pick(widget.here),
+                ),
               if (s.savedPlaces.isNotEmpty) ...[
                 const Padding(
                   padding: EdgeInsets.only(top: 12, bottom: 4),
@@ -170,29 +201,33 @@ class _PlaceSheetState extends State<_PlaceSheet> {
                     '⭐ ${p.name}',
                     on: cur != null && cur.same(p),
                     onTap: () => _pick(p),
-                    trailing: IconButton(
-                      tooltip: 'Xoá khỏi danh sách',
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        color: Colors.white60,
-                      ),
-                      onPressed: () => setState(
-                        () => s.update((x) {
-                          x.savedPlaces = x.savedPlaces
-                              .where((e) => !e.same(p))
-                              .toList();
-                          if (x.fcPlace != null && x.fcPlace!.same(p))
-                            x.fcPlace = null;
-                        }),
-                      ),
-                    ),
+                    trailing: widget.ride
+                        ? null
+                        : IconButton(
+                            tooltip: 'Xoá khỏi danh sách',
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.white60,
+                            ),
+                            onPressed: () => setState(
+                              () => s.update((x) {
+                                x.savedPlaces = x.savedPlaces
+                                    .where((e) => !e.same(p))
+                                    .toList();
+                                if (x.fcPlace != null && x.fcPlace!.same(p))
+                                  x.fcPlace = null;
+                              }),
+                            ),
+                          ),
                   ),
               ],
-              const Padding(
-                padding: EdgeInsets.only(top: 14, bottom: 6),
+              Padding(
+                padding: const EdgeInsets.only(top: 14, bottom: 6),
                 child: Text(
-                  'Tìm nơi khác – chỉ gõ tên nơi, không cần tên tỉnh',
-                  style: TextStyle(fontSize: 15, color: Colors.white60),
+                  widget.ride
+                      ? 'Tìm hồ, bãi biển, công viên, thành phố…'
+                      : 'Tìm nơi khác – chỉ gõ tên nơi, không cần tên tỉnh',
+                  style: const TextStyle(fontSize: 15, color: Colors.white60),
                 ),
               ),
               Row(
@@ -207,7 +242,9 @@ class _PlaceSheetState extends State<_PlaceSheet> {
                         onSubmitted: (_) => _search(),
                         style: const TextStyle(fontSize: 18),
                         decoration: InputDecoration(
-                          hintText: 'Đà Lạt, Bù Đăng…',
+                          hintText: widget.ride
+                              ? 'Hồ Xuân Hương…'
+                              : 'Đà Lạt, Bù Đăng…',
                           border: const OutlineInputBorder(),
                           isDense: true,
                           contentPadding: const EdgeInsets.fromLTRB(
@@ -349,7 +386,7 @@ class _MapPickScreenState extends State<MapPickScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  'Kéo bản đồ cho dấu ✛ đỏ nằm đúng nơi muốn xem dự báo.',
+                  'Kéo bản đồ cho dấu ✛ đỏ nằm đúng nơi bạn muốn.',
                   style: TextStyle(fontSize: 16, color: Colors.white70),
                 ),
                 const SizedBox(height: 10),

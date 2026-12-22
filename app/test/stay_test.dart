@@ -1,0 +1,158 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hanh_trinh/fc_place.dart';
+import 'package:hanh_trinh/poi.dart';
+import 'package:hanh_trinh/screens/trip_screen.dart';
+import 'package:hanh_trinh/settings.dart';
+import 'package:hanh_trinh/stay.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Map<String, dynamic> _el(String n, String t, double lat, double lng, [String? ph]) => {
+      'lat': lat,
+      'lon': lng,
+      'tags': {'name': n, 'tourism': t, 'phone': ?ph},
+    };
+
+void main() {
+  const lake = LatLng(11.94, 108.44);
+  final now = DateTime(2026, 12, 22, 9);
+
+  test('đọc chỗ ở: bỏ trùng, số điện thoại đầu tiên, toà nhà có center', () {
+    final l = parseStays([
+      _el('Sammy', 'hotel', 11.9356, 108.4328),
+      _el('SAMMY', 'hotel', 11.9357, 108.4329, '+84 633 545454; 0633 1'),
+      {'center': {'lat': 11.95, 'lon': 108.45}, 'tags': {'name': 'Nhà B', 'tourism': 'guest_house'}},
+      {'lat': 1.0, 'lon': 2.0, 'tags': {'tourism': 'hotel'}},
+    ]);
+    expect(l.length, 2);
+    expect(l.first.phone, '+84633545454');
+    expect(l.last.typeText, 'Nhà nghỉ');
+  });
+
+  test('lọc theo khoảng cách và loại, gần nhất trước', () {
+    final l = parseStays([
+      _el('Xa', 'hotel', 11.98, 108.44),
+      _el('Vừa', 'hotel', 11.955, 108.44),
+      _el('Gần', 'hostel', 11.942, 108.44),
+    ]);
+    expect(nearest(l, lake, radius: 3000).map((x) => x.$1.name), ['Gần', 'Vừa']);
+    expect(nearest(l, lake, radius: 5000).length, 3);
+    expect(nearest(l, lake, radius: 3000, filter: StayFilter.hotel).single.$1.name, 'Vừa');
+    expect(nearest(l, lake, radius: 3000, filter: StayFilter.other).single.$1.name, 'Gần');
+  });
+
+  test('đường đạp xe: km, leo dốc, phút; dữ liệu hỏng thì null', () {
+    final r = parseRoute({
+      'features': [
+        {
+          'properties': {'track-length': '3092', 'filtered ascend': '40'},
+          'geometry': {'coordinates': [[108.44, 11.94, 1484.5], [108.45, 11.95, 1500]]},
+        },
+      ],
+    })!;
+    expect(r.meters, 3092);
+    expect(r.points.first, const LatLng(11.94, 108.44));
+    expect(r.minutes, 18); // 13,3 phút + 4 phút leo
+    expect(parseRoute(null), isNull);
+    expect(parseRoute({'features': []}), isNull);
+  });
+
+  test('địa điểm dọc đường: bỏ khách sạn, xếp theo thứ tự gặp', () {
+    const pts = [LatLng(11.94, 108.44), LatLng(11.95, 108.44), LatLng(11.96, 108.44)];
+    final l = alongRoute(const [
+      Poi('Chợ', '🛒', 1, 0, 0, 2),
+      Poi('Chùa', '🛕', 2, 0, 0, 1),
+      Poi('KS', '🏨', 3, 0, 0, 0),
+    ], pts);
+    expect(l.map((x) => x.$1.name), ['Chùa', 'Chợ']);
+    expect(l.first.$2, closeTo(1106, 10));
+  });
+
+  test('tên địa danh: tỉnh và thành phố trung ương, đường phố xếp sau', () {
+    Map<String, dynamic> f(Map<String, dynamic> p) => {
+          'properties': {'countrycode': 'VN', ...p},
+          'geometry': {'coordinates': [108.4, 11.9]},
+        };
+    final l = parseSpots({
+      'features': [
+        f({'name': 'Hồ Xuân Hương', 'osm_key': 'highway', 'city': 'Hà Giang', 'state': 'Tuyên Quang'}),
+        f({'name': 'Hồ Xuân Hương', 'osm_key': 'water', 'district': 'Xuân Hương', 'city': 'Đà Lạt', 'state': 'Lâm Đồng'}),
+        f({'name': 'Bãi Sau', 'osm_key': 'natural', 'district': 'Vũng Tàu', 'city': 'Thành phố Hồ Chí Minh'}),
+        f({'name': 'X', 'countrycode': 'LA'}),
+      ],
+    });
+    expect(l.map((p) => p.name), [
+      'Hồ Xuân Hương, Đà Lạt, Lâm Đồng',
+      'Bãi Sau, Vũng Tàu, Thành phố Hồ Chí Minh',
+      'Hồ Xuân Hương, Hà Giang, Tuyên Quang',
+    ]);
+  });
+
+  test('link đặt phòng: tên, ngày, số người', () {
+    const s = Stay('Sammy', 'hotel', 11.9, 108.4);
+    final t = Trip(from: DateTime(2026, 12, 30), nights: 3, guests: 3);
+    final b = bookLink(BookSite.booking, s, 'Đà Lạt', t).queryParameters;
+    expect(b['ss'], 'Khách sạn Sammy Đà Lạt');
+    expect((b['checkin'], b['checkout']), ('2026-12-30', '2027-01-02'));
+    expect((b['group_adults'], b['no_rooms']), ('3', '2'));
+    expect(bookLink(BookSite.agoda, s, 'Đà Lạt', t).queryParameters['q'],
+        'Khách sạn Sammy Đà Lạt site:agoda.com');
+    expect(bookQuery(const Stay('Dalat Palace Hotel', 'hotel', 0, 0), 'Đà Lạt'), 'Dalat Palace Hotel Đà Lạt');
+    expect(bookQuery(const Stay('Khách sạn Đà Lạt Xanh', 'hotel', 0, 0), 'Đà Lạt'), 'Khách sạn Đà Lạt Xanh');
+  });
+
+  test('lưu lựa chọn; ngày đã qua thì về ngày mai', () async {
+    SharedPreferences.setMockInitialValues({});
+    final t = await Trip.load(now);
+    expect((t.from, t.to), (DateTime(2026, 12, 23), DateTime(2026, 12, 24)));
+    const s = Stay('Sammy', 'hotel', 11.9, 108.4, phone: '0633545454');
+    t
+      ..place = const FcPlace('Hồ Lắk, Đắk Lắk', 12.4, 108.18)
+      ..radius = 5000
+      ..nights = 2
+      ..toggle(s);
+    await t.save();
+    final u = await Trip.load(now);
+    expect((u.place!.short, u.radius, u.nights, u.saved.single.phone), ('Hồ Lắk', 5000, 2, '0633545454'));
+    u.toggle(s);
+    expect(u.saved, isEmpty);
+    expect((await Trip.load(DateTime(2027, 1, 5))).from, DateTime(2027, 1, 6));
+  });
+
+  testWidgets('mất mạng: báo rõ, vẫn mở chỗ đã lưu và xem dự báo ở đó', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await AppSettings.i.load();
+    final trip = Trip(from: DateTime(2030, 1, 1), place: const FcPlace('Hồ Xuân Hương, Đà Lạt', 11.94, 108.44))
+      ..toggle(const Stay('Sammy', 'hotel', 11.9356, 108.4328));
+    await trip.save();
+    t.view.physicalSize = const Size(900, 1400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    bool? result;
+    await t.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (c) => TextButton(
+          onPressed: () async => result = await Navigator.push<bool>(
+              c, MaterialPageRoute(builder: (_) => const TripScreen())),
+          child: const Text('mở'),
+        ),
+      ),
+    ));
+    await t.tap(find.text('mở'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Không tải được danh sách'), findsOneWidget);
+    await t.tap(find.textContaining('Đã lưu ('));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Sammy'));
+    await t.tap(find.text('Sammy'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Đường chim bay'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Xem dự báo ở đây'), 200, scrollable: find.byType(Scrollable).last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Xem dự báo ở đây'));
+    await t.pumpAndSettle();
+    expect(result, true);
+    expect(AppSettings.i.fcPlace!.name, 'Sammy');
+  });
+}

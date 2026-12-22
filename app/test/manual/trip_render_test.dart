@@ -1,0 +1,107 @@
+@Tags(['network'])
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hanh_trinh/fc_place.dart';
+import 'package:hanh_trinh/screens/trip_screen.dart';
+import 'package:hanh_trinh/settings.dart';
+import 'package:hanh_trinh/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> _font(String family, List<String> files) async {
+  final l = FontLoader(family);
+  for (final f in files) {
+    l.addFont(Future.value(ByteData.sublistView(File('C:/dev/flutter/bin/cache/artifacts/material_fonts/$f').readAsBytesSync())));
+  }
+  await l.load();
+}
+
+/// Dựng mục Du lịch ra PNG (dữ liệu thật). W, H, SCALE, OUT, SCREEN=list|map|pick|dates|cal|stay|stay2
+void main() {
+  testWidgets('mục Du lịch (thủ công)', (t) async {
+    HttpOverrides.global = null;
+    SharedPreferences.setMockInitialValues({
+      'trip': jsonEncode({
+        'place': const FcPlace('Hồ Xuân Hương, Đà Lạt, Lâm Đồng', 11.9417, 108.4465).toJson(),
+        'saved': [{'n': 'Sammy', 't': 'hotel', 'a': 11.9356437, 'o': 108.4328188, 'p': '+84633545454'}],
+      }),
+    });
+    await t.runAsync(() async {
+      await AppSettings.i.load();
+      await _font('Roboto', ['roboto-regular.ttf', 'roboto-bold.ttf', 'roboto-black.ttf']);
+      await _font('MaterialIcons', ['materialicons-regular.otf']);
+    });
+    double env(String k, double d) => double.parse(Platform.environment[k] ?? '$d');
+    t.view.physicalSize = Size(env('W', 320) * 3, env('H', 690) * 3);
+    t.view.devicePixelRatio = 3;
+    t.platformDispatcher.textScaleFactorTestValue = env('SCALE', 1.5);
+    Future<void> wait(bool Function() ok, {int max = 60}) async {
+      for (var k = 0; k < max && !ok(); k++) {
+        await t.runAsync(() => Future.delayed(const Duration(milliseconds: 400)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+    Future<void> settle() async {
+      for (var k = 0; k < 8; k++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+    final base = ThemeData(
+        brightness: Brightness.dark,
+        fontFamily: 'Roboto',
+        scaffoldBackgroundColor: kBg,
+        colorScheme: const ColorScheme.dark(primary: kAccent, onPrimary: Colors.black, secondary: kStart, surface: kPanel),
+        appBarTheme: const AppBarTheme(backgroundColor: kBg, centerTitle: false));
+    await t.pumpWidget(RepaintBoundary(
+        key: const ValueKey('s'),
+        child: MaterialApp(debugShowCheckedModeBanner: false, theme: base, home: const TripScreen(here: FcPlace('Buôn Ma Thuột, Đắk Lắk', 12.68, 108.04)))));
+    await wait(() => find.textContaining('gần nhất trước').evaluate().isNotEmpty);
+    final sc = Platform.environment['SCREEN'] ?? 'list';
+    if (sc == 'map') {
+      await t.tap(find.text('Bản đồ'));
+      await wait(() => false, max: 12);
+    }
+    if (sc == 'pick') {
+      await t.tap(find.text('Đổi').first);
+      await settle();
+      await t.enterText(find.byType(TextField), 'Hồ Lắk');
+      await t.tap(find.text('Tìm'));
+      await wait(() => find.text('Chọn').evaluate().isNotEmpty);
+    }
+    if (sc == 'dates' || sc == 'cal') {
+      await t.tap(find.text('Đổi').at(1));
+      await settle();
+      if (sc == 'cal') {
+        await t.tap(find.textContaining('Đến:'));
+        await settle();
+      }
+    }
+    if (sc.startsWith('stay')) {
+      await t.tap(find.textContaining('Đã lưu ('));
+      await settle();
+      await t.ensureVisible(find.text('Sammy'));
+      await t.tap(find.text('Sammy'));
+      await settle();
+      await wait(() => find.text('leo dốc').evaluate().isNotEmpty);
+      await wait(() => false, max: 10);
+      if (sc == 'stay2') {
+        await t.drag(find.byType(ListView).last, const Offset(0, -900));
+        await settle();
+        await wait(() => find.textContaining('Đang tìm').evaluate().isEmpty);
+      }
+    }
+    await settle();
+    await t.runAsync(() async {
+      final img = await t.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('s'))).toImage(pixelRatio: 1.2);
+      final png = await img.toByteData(format: ui.ImageByteFormat.png);
+      File(Platform.environment['OUT'] ?? 'trip.png').writeAsBytesSync(png!.buffer.asUint8List());
+    });
+  }, timeout: const Timeout(Duration(minutes: 2)));
+}
