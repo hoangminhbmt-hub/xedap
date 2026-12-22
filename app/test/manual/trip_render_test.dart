@@ -26,7 +26,7 @@ Future<void> _font(String family, List<String> files) async {
   await l.load();
 }
 
-/// Dựng mục Du lịch ra PNG (dữ liệu thật). W, H, SCALE, OUT, SCREEN=list|map|pick|dates|cal|stay|stay2|sheet|sheetfar|nav|pickmap|booked|ask
+/// Dựng mục Du lịch ra PNG (dữ liệu thật). W, H, SCALE, OUT, SCREEN=list|list2|map|pick|dates|cal|stay|stay2|nav|pickmap|booked|ask
 void main() {
   testWidgets('mục Du lịch (thủ công)', (t) async {
     HttpOverrides.global = null;
@@ -72,17 +72,7 @@ void main() {
         child: MaterialApp(debugShowCheckedModeBanner: false, theme: base, home: const TripScreen(here: FcPlace('Buôn Ma Thuột, Đắk Lắk', 12.68, 108.04)))));
     final sc = Platform.environment['SCREEN'] ?? 'list';
     const hotel = LatLng(11.9356437, 108.4328188);
-    if (sc.startsWith('sheet')) {
-      final start = sc == 'sheetfar' ? const LatLng(12.68, 108.04) : const LatLng(11.9417, 108.4465);
-      showModalBottomSheet<void>(
-          context: t.element(find.byType(TripScreen)),
-          isScrollControlled: true,
-          useSafeArea: true,
-          backgroundColor: kBg,
-          builder: (_) => NavSheet('Sammy', hotel, start: start));
-      await settle();
-      await wait(() => find.textContaining('Đang').evaluate().where((e) => '${e.widget}'.contains('tính')).isEmpty, max: 170);
-    } else if (sc == 'nav') {
+    if (sc == 'nav') {
       final r = (await t.runAsync(() => fetchNav(Vehicle.car, const LatLng(11.9417, 108.4465), hotel)))!;
       Navigator.push(t.element(find.byType(TripScreen)), MaterialPageRoute<void>(builder: (_) => NavScreen('Sammy', hotel, Vehicle.car, r,
           say: (_) {}, fixes: Stream.fromIterable([Fix(r.points[15], DateTime.now(), speed: 8)]))));
@@ -90,11 +80,15 @@ void main() {
       await wait(() => false, max: 6);
     } else {
       await wait(() => find.textContaining('gần nhất trước').evaluate().isNotEmpty);
-      if (sc == 'list') await wait(() => find.text('đường đi').evaluate().isNotEmpty, max: 30);
+      if (sc == 'list') await wait(() => find.text('chim bay').evaluate().isEmpty, max: 60);
     }
     if (sc == 'map') {
       await t.tap(find.text('Bản đồ'));
       await wait(() => false, max: 12);
+    }
+    if (sc == 'list2') {
+      await t.drag(find.byType(ListView).last, const Offset(0, -330));
+      await wait(() => false, max: 40);
     }
     if (sc == 'pickmap') {
       await t.tap(find.text('Bản đồ'));

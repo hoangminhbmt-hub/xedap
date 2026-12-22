@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -147,6 +149,7 @@ class _TripScreenState extends State<TripScreen> {
     String action,
     VoidCallback tap, {
     String sub = '',
+    bool oneLine = false,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Material(
@@ -165,7 +168,12 @@ class _TripScreenState extends State<TripScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(text, style: _big),
+                    oneLine
+                        ? FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(text, style: _big),
+                          )
+                        : Text(text, style: _big),
                     if (sub.isNotEmpty) Text(sub, style: _dim),
                   ],
                 ),
@@ -338,9 +346,20 @@ class _TripScreenState extends State<TripScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(s.name, style: _big),
-                        Text(
-                          '${s.typeText}${s.phone == null || onMap ? '' : ' · có số điện thoại'}',
-                          style: _dim,
+                        Row(
+                          children: [
+                            Flexible(child: Text(s.typeText, style: _dim)),
+                            if (s.phone != null && !onMap)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 6),
+                                child: Icon(
+                                  Icons.call,
+                                  size: 16,
+                                  color: kStart,
+                                  semanticLabel: 'có số điện thoại',
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
@@ -359,10 +378,12 @@ class _TripScreenState extends State<TripScreen> {
                       '${t.place!.lat},${t.place!.lng},${s.lat},${s.lng}',
                     ),
                   ),
+                  if (!onMap)
+                    const Icon(Icons.chevron_right, color: Colors.white54),
                 ],
               ),
-              const SizedBox(height: 8),
               if (onMap) ...[
+                const SizedBox(height: 8),
                 BookBar(
                   s,
                   t,
@@ -371,8 +392,7 @@ class _TripScreenState extends State<TripScreen> {
                 ),
                 const SizedBox(height: 8),
                 MapsButton(s.pos),
-              ] else
-                NavButton(s),
+              ],
             ],
           ),
         ),
@@ -419,6 +439,7 @@ class _TripScreenState extends State<TripScreen> {
               'Đổi',
               _dates,
               sub: '${t.nights} đêm, ${t.guests} người',
+              oneLine: true,
             ),
             if (t.saved.isNotEmpty)
               Padding(
@@ -441,10 +462,7 @@ class _TripScreenState extends State<TripScreen> {
             if (l.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  '${l.length} chỗ ở, gần nhất trước (theo đường chim bay)',
-                  style: _dim,
-                ),
+                child: Text('${l.length} chỗ ở, gần nhất trước', style: _dim),
               ),
             _status(t, l.length),
           ],
@@ -1304,23 +1322,6 @@ class _BookBarState extends State<BookBar> {
   }
 }
 
-/// Nút "Chỉ đường" trong danh sách, mở bảng chọn ô tô / xe máy / xe đạp / đi bộ
-class NavButton extends StatelessWidget {
-  final Stay s;
-  const NavButton(this.s, {super.key});
-  @override
-  Widget build(BuildContext context) => FilledButton.icon(
-    style: FilledButton.styleFrom(
-      minimumSize: const Size.fromHeight(46),
-      backgroundColor: kStart,
-      foregroundColor: Colors.black,
-    ),
-    onPressed: () => showNavSheet(context, s.name, s.pos),
-    icon: const Icon(Icons.navigation),
-    label: const Text('Chỉ đường', style: _big),
-  );
-}
-
 /// Số km đường đi thật từ nơi đạp xe đến chỗ ở. Chưa có thì ghi rõ "chim bay".
 /// Chỉ hỏi cho dòng đang hiện, mỗi lúc một dòng, để không làm phiền máy chủ miễn phí.
 class RoadKm extends StatefulWidget {
@@ -1335,20 +1336,29 @@ class _RoadKmState extends State<RoadKm> {
   static final _cache = <String, double>{};
   static Future<void> _queue = Future.value();
   static int _fails = 0;
+  int _tries = 0;
+  Timer? _retry;
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
 
   String get _key => '${widget.from}|${widget.to}';
 
   @override
   void initState() {
     super.initState();
-    if (_cache.containsKey(_key)) return;
-    _queue = _queue.then((_) => _ask()).catchError((_) {});
+    if (!_cache.containsKey(_key)) _enqueue();
   }
 
+  void _enqueue() => _queue = _queue.then((_) => _ask()).catchError((_) {});
+
   Future<void> _ask() async {
-    // cuộn qua rồi, hoặc máy chủ hỏng 3 lần liền: thôi
+    // cuộn qua rồi, hoặc máy chủ hỏng nhiều lần liền (mất mạng): thôi
     if (!mounted || _cache.containsKey(_key)) return;
-    if (_fails >= 3) return;
+    if (_fails >= 8) return;
     while (navBusy) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (!mounted) return;
@@ -1357,6 +1367,10 @@ class _RoadKmState extends State<RoadKm> {
     final r = await fetchRoute(widget.from, widget.to);
     if (r == null) {
       _fails++;
+      // máy chủ bận: chờ một chút rồi xếp hàng hỏi lại
+      if (++_tries < 4) {
+        if (mounted) _retry = Timer(const Duration(seconds: 2), _enqueue);
+      }
       return;
     }
     _fails = 0;
