@@ -6,10 +6,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../fc_place.dart';
 import '../forecast.dart' show dayShort;
+import '../nav.dart' show navBusy;
 import '../poi.dart';
 import '../settings.dart';
 import '../stay.dart';
 import '../widgets.dart';
+import 'nav_screen.dart';
 import 'place_picker.dart';
 
 const _dim = TextStyle(fontSize: 14, color: Colors.white60);
@@ -50,6 +52,7 @@ class _TripScreenState extends State<TripScreen> {
   Future<void> _load() async {
     final p = _t?.place;
     if (p == null) return;
+    _RoadKmState._fails = 0;
     final id = ++_req; // đổi nơi giữa chừng: bỏ kết quả cũ
     setState(() {
       _busy = true;
@@ -248,27 +251,40 @@ class _TripScreenState extends State<TripScreen> {
         onTap: () => _open(s),
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Row(
+          child: Column(
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(s.name, style: _big),
-                    Text(
-                      '${s.typeText}${s.phone == null ? '' : ' · có số điện thoại'}',
-                      style: _dim,
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s.name, style: _big),
+                        Text(
+                          '${s.typeText}${s.phone == null ? '' : ' · có số điện thoại'}',
+                          style: _dim,
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  if (t.isSaved(s))
+                    const Padding(
+                      padding: EdgeInsets.only(left: 6),
+                      child: Icon(Icons.star, color: kAccent, size: 20),
+                    ),
+                  const SizedBox(width: 8),
+                  RoadKm(
+                    LatLng(t.place!.lat, t.place!.lng),
+                    s.pos,
+                    d,
+                    key: ValueKey(
+                      '${t.place!.lat},${t.place!.lng},${s.lat},${s.lng}',
+                    ),
+                  ),
+                ],
               ),
-              if (t.isSaved(s))
-                const Padding(
-                  padding: EdgeInsets.only(left: 6),
-                  child: Icon(Icons.star, color: kAccent, size: 20),
-                ),
-              const SizedBox(width: 8),
-              Text(kmText(d), style: _big.copyWith(color: kAccent)),
+              const SizedBox(height: 8),
+              NavButton(s),
             ],
           ),
         ),
@@ -337,7 +353,7 @@ class _TripScreenState extends State<TripScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Text(
-                  '${l.length} chỗ ở, gần nhất trước (km đường chim bay)',
+                  '${l.length} chỗ ở, gần nhất trước (theo đường chim bay)',
                   style: _dim,
                 ),
               ),
@@ -871,6 +887,8 @@ class _StayScreenState extends State<StayScreen> {
                     ],
                   ),
           ),
+          const SizedBox(height: 10),
+          NavButton(s, big: true),
           _head('Xem giá và đặt phòng'),
           Text(
             '${dayShort(t.from)} – ${dayShort(t.to)}, ${t.guests} người',
@@ -955,6 +973,83 @@ class _StayScreenState extends State<StayScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Nút "Chỉ đường" đến chỗ ở, mở bảng chọn ô tô / xe máy / xe đạp
+class NavButton extends StatelessWidget {
+  final Stay s;
+  final bool big;
+  const NavButton(this.s, {this.big = false, super.key});
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+    style: FilledButton.styleFrom(
+      minimumSize: Size.fromHeight(big ? 56 : 46),
+      backgroundColor: kStart,
+      foregroundColor: Colors.black,
+    ),
+    onPressed: () => showNavSheet(context, s.name, s.pos),
+    icon: const Icon(Icons.navigation),
+    label: Text(big ? 'Chỉ đường đến đây' : 'Chỉ đường', style: _big),
+  );
+}
+
+/// Số km đường đi thật từ nơi đạp xe đến chỗ ở. Chưa có thì ghi rõ "chim bay".
+/// Chỉ hỏi cho dòng đang hiện, mỗi lúc một dòng, để không làm phiền máy chủ miễn phí.
+class RoadKm extends StatefulWidget {
+  final LatLng from, to;
+  final double air;
+  const RoadKm(this.from, this.to, this.air, {super.key});
+  @override
+  State<RoadKm> createState() => _RoadKmState();
+}
+
+class _RoadKmState extends State<RoadKm> {
+  static final _cache = <String, double>{};
+  static Future<void> _queue = Future.value();
+  static int _fails = 0;
+
+  String get _key => '${widget.from}|${widget.to}';
+
+  @override
+  void initState() {
+    super.initState();
+    if (_cache.containsKey(_key)) return;
+    _queue = _queue.then((_) => _ask()).catchError((_) {});
+  }
+
+  Future<void> _ask() async {
+    // cuộn qua rồi, hoặc máy chủ hỏng 3 lần liền: thôi
+    if (!mounted || _cache.containsKey(_key)) return;
+    if (_fails >= 3) return;
+    while (navBusy) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted) return;
+    }
+    final key = _key;
+    final r = await fetchRoute(widget.from, widget.to);
+    if (r == null) {
+      _fails++;
+      return;
+    }
+    _fails = 0;
+    _cache[key] = r.meters;
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final road = _cache[_key];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(kmText(road ?? widget.air), style: _big.copyWith(color: kAccent)),
+        Text(
+          road == null ? 'chim bay' : 'đường đi',
+          style: const TextStyle(fontSize: 12, color: Colors.white60),
+        ),
+      ],
     );
   }
 }

@@ -10,7 +10,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hanh_trinh/fc_place.dart';
+import 'package:hanh_trinh/nav.dart';
+import 'package:hanh_trinh/screens/nav_screen.dart';
 import 'package:hanh_trinh/screens/trip_screen.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:hanh_trinh/settings.dart';
 import 'package:hanh_trinh/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,7 +26,7 @@ Future<void> _font(String family, List<String> files) async {
   await l.load();
 }
 
-/// Dựng mục Du lịch ra PNG (dữ liệu thật). W, H, SCALE, OUT, SCREEN=list|map|pick|dates|cal|stay|stay2
+/// Dựng mục Du lịch ra PNG (dữ liệu thật). W, H, SCALE, OUT, SCREEN=list|map|pick|dates|cal|stay|stay2|sheet|sheetfar|nav
 void main() {
   testWidgets('mục Du lịch (thủ công)', (t) async {
     HttpOverrides.global = null;
@@ -62,8 +65,28 @@ void main() {
     await t.pumpWidget(RepaintBoundary(
         key: const ValueKey('s'),
         child: MaterialApp(debugShowCheckedModeBanner: false, theme: base, home: const TripScreen(here: FcPlace('Buôn Ma Thuột, Đắk Lắk', 12.68, 108.04)))));
-    await wait(() => find.textContaining('gần nhất trước').evaluate().isNotEmpty);
     final sc = Platform.environment['SCREEN'] ?? 'list';
+    const hotel = LatLng(11.9356437, 108.4328188);
+    if (sc.startsWith('sheet')) {
+      final start = sc == 'sheetfar' ? const LatLng(12.68, 108.04) : const LatLng(11.9417, 108.4465);
+      showModalBottomSheet<void>(
+          context: t.element(find.byType(TripScreen)),
+          isScrollControlled: true,
+          useSafeArea: true,
+          backgroundColor: kBg,
+          builder: (_) => NavSheet('Sammy', hotel, start: start));
+      await settle();
+      await wait(() => find.textContaining('Đang').evaluate().where((e) => '${e.widget}'.contains('tính')).isEmpty, max: 170);
+    } else if (sc == 'nav') {
+      final r = (await t.runAsync(() => fetchNav(Vehicle.car, const LatLng(11.9417, 108.4465), hotel)))!;
+      Navigator.push(t.element(find.byType(TripScreen)), MaterialPageRoute<void>(builder: (_) => NavScreen('Sammy', hotel, Vehicle.car, r,
+          say: (_) {}, fixes: Stream.fromIterable([Fix(r.points[15], DateTime.now(), speed: 8)]))));
+      await settle();
+      await wait(() => false, max: 6);
+    } else {
+      await wait(() => find.textContaining('gần nhất trước').evaluate().isNotEmpty);
+      if (sc == 'list') await wait(() => find.text('đường đi').evaluate().isNotEmpty, max: 30);
+    }
     if (sc == 'map') {
       await t.tap(find.text('Bản đồ'));
       await wait(() => false, max: 12);
