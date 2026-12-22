@@ -1,6 +1,7 @@
 import 'package:latlong2/latlong.dart';
 
 import 'elevation.dart';
+import 'heart.dart' show HrLog;
 import 'places.dart';
 import 'poi.dart';
 import 'weather.dart';
@@ -64,9 +65,11 @@ class Ride {
   final List<Poi>? pois; // null = chưa tìm địa điểm
   final bool streetsTried; // đã tự tra bù tên đường
   final Weather? weather; // null = chưa lấy được thời tiết
+  final HrLog? heart; // null = chuyến không đeo dây đo tim
 
   Ride({
     this.weather,
+    this.heart,
     this.places = const [],
     this.pois,
     this.streetsTried = false,
@@ -100,6 +103,7 @@ class Ride {
     if (pois != null) 'poi': pois!.map((p) => p.toJson()).toList(),
     if (streetsTried) 'st': true,
     if (weather != null) 'wx': weather!.toJson(),
+    if (heart != null) 'hr': heart!.toJson(),
   };
 
   Ride withPlaces(List<PlaceMark> pl) => copyWith(places: pl);
@@ -111,6 +115,7 @@ class Ride {
     Weather? weather,
   }) => Ride(
     weather: weather ?? this.weather,
+    heart: heart,
     id: id,
     mode: mode,
     start: start,
@@ -154,6 +159,9 @@ class Ride {
       weather: j['wx'] == null
           ? null
           : Weather.fromJson(j['wx'] as Map<String, dynamic>),
+      heart: j['hr'] == null
+          ? null
+          : HrLog.fromJson(j['hr'] as Map<String, dynamic>),
     );
   }
 }

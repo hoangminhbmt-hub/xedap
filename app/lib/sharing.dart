@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'format.dart';
 import 'elevation.dart';
+import 'heart.dart' show HrLog;
 import 'models.dart';
 import 'places.dart';
 
@@ -177,7 +178,22 @@ class Sharing {
       prevLng = lo;
     }
     final sec = t.difference(start).inSeconds;
+    // nhịp tim giả để xem thử khung nhịp tim khi chưa có dây đeo
+    final hr = [
+      for (var s = 0; s <= sec; s += HrLog.step)
+        (
+          s,
+          (118 - 40 * exp(-s / 150) + 14 * sin(s / 190) + rnd.nextInt(4))
+              .round(),
+        ),
+    ];
     return Ride(
+      heart: HrLog(
+        hr,
+        peak: hr.map((e) => e.$2).reduce(max),
+        limit: 130,
+        maxHr: 166,
+      ),
       id: 'demo-${start.millisecondsSinceEpoch}',
       mode: VehicleMode.bike,
       start: start,

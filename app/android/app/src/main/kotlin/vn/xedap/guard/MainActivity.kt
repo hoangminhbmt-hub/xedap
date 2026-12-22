@@ -49,6 +49,8 @@ class MainActivity : FlutterFragmentActivity() {
     private val listener: () -> Unit = { schedulePush() }
     private var permResult: MethodChannel.Result? = null
     private var pendingTab: String? = null
+    private var heart: HeartLink? = null
+    private var heartEvents: EventChannel.EventSink? = null
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -71,6 +73,39 @@ class MainActivity : FlutterFragmentActivity() {
                 GuardService.onShutdown = null
             }
         })
+        val link = HeartLink(applicationContext) { heartEvents?.success(it) }
+        heart = link
+        EventChannel(messenger, "xedap/heart/events").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(args: Any?, sink: EventChannel.EventSink) { heartEvents = sink }
+            override fun onCancel(args: Any?) { heartEvents = null }
+        })
+        MethodChannel(messenger, "xedap/heart").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "scan" -> when {
+                    !hasBtPermissions() -> result.error("perm", "Chưa cho phép Bluetooth", null)
+                    adapter()?.isEnabled != true -> result.error("btoff", "Bluetooth đang tắt. Hãy bật rồi tìm lại.", null)
+                    else -> link.scan { list, err ->
+                        if (list != null) result.success(list) else result.error("scan", err, null)
+                    }
+                }
+                "connect" -> {
+                    if (!hasBtPermissions()) result.error("perm", "Chưa cho phép Bluetooth", null)
+                    else {
+                        link.connect(call.argument<String>("addr") ?: "", call.argument<String>("name") ?: "")
+                        result.success(null)
+                    }
+                }
+                "disconnect" -> { link.close(); result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        heartEvents = null
+        heart?.close()
+        heart = null
+        super.cleanUpFlutterEngine(engine)
     }
 
     override fun onResume() {

@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../format.dart';
 import '../guard.dart';
+import '../heart.dart';
 import '../maintenance.dart';
 import '../models.dart';
 import '../places.dart';
@@ -16,6 +17,7 @@ import '../tracker.dart';
 import '../voice.dart';
 import '../widgets.dart';
 import 'forecast_screen.dart';
+import 'heart_screen.dart';
 import 'maintenance_screen.dart';
 import 'share_screen.dart';
 import 'summary_screen.dart';
@@ -420,6 +422,20 @@ class _RideScreenState extends State<RideScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          if (t.showHeart) ...[
+            HeartBar(
+              bpm: Heart.i.bpm,
+              status: heartText(Heart.i),
+              limit: s.hrLimit,
+              maxHr: s.birthYear == 0 ? 0 : maxHrOf(s.birthYear),
+              onTap: Heart.i.state == 'btoff'
+                  ? Guard.i.enableBt
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const HeartScreen()),
+                    ),
+            ),
+            const SizedBox(height: 8),
+          ],
           if (t.active)
             Align(
               alignment: Alignment.centerLeft,
@@ -542,7 +558,21 @@ class _RideScreenState extends State<RideScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: t.showHeart ? 8 : 12),
+          if (t.showHeart) ...[
+            HeartBar(
+              bpm: Heart.i.bpm,
+              status: heartText(Heart.i),
+              limit: s.hrLimit,
+              maxHr: s.birthYear == 0 ? 0 : maxHrOf(s.birthYear),
+              onTap: Heart.i.state == 'btoff'
+                  ? Guard.i.enableBt
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const HeartScreen()),
+                    ),
+            ),
+            const SizedBox(height: 8),
+          ],
           // 2 hàng × 3 ô, cao theo cỡ chữ (lưới cố định tỉ lệ làm chữ to đè lên nhau)
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,

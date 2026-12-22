@@ -10,6 +10,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'elevation.dart';
 import 'format.dart';
 import 'guard.dart';
+import 'heart.dart';
 import 'maintenance.dart';
 import 'models.dart';
 import 'places.dart';
@@ -165,6 +166,8 @@ class Tracker extends ChangeNotifier {
     _nextWalkSay = s.walkAnnounceM.toDouble();
     _walk.reset();
     _nextHydrate = 20 * 60;
+    hr = HrTrack();
+    if (s.mode != VehicleMode.moto) Heart.i.ride(true);
     state = TrackState.running;
 
     if (s.keepScreenOn) WakelockPlus.enable();
@@ -212,6 +215,35 @@ class Tracker extends ChangeNotifier {
     }
     notifyListeners();
     return null;
+  }
+
+  // ---------------- Nhịp tim ----------------
+  var hr = HrTrack();
+  static int get _maxHr =>
+      AppSettings.i.birthYear == 0 ? 0 : maxHrOf(AppSettings.i.birthYear);
+
+  /// Hiện dòng nhịp tim: đã có nhịp trong chuyến này, hoặc mới bắt đầu và còn đang tìm dây
+  bool get showHeart =>
+      active &&
+      AppSettings.i.mode != VehicleMode.moto &&
+      Heart.i.paired &&
+      (hr.seen || Heart.i.bpm != null || elapsedSec < 90);
+
+  void _heartTick(DateTime now, AppSettings s) {
+    if (s.mode == VehicleMode.moto) return;
+    final say = hr.feed(
+      now,
+      movingSec,
+      Heart.i.bpm,
+      limit: s.hrLimit,
+      walk: s.mode.isWalk,
+    );
+    if (say != null && s.hrWarn) Voice.say(say);
+  }
+
+  String get _sayHeart {
+    final b = Heart.i.bpm;
+    return AppSettings.i.hrSay && b != null ? ' Nhịp tim $b.' : '';
   }
 
   // ---------------- Phát hiện té ngã ----------------
@@ -292,6 +324,7 @@ class Tracker extends ChangeNotifier {
     _acc = null;
     _impactAt = null;
     WakelockPlus.disable();
+    Heart.i.ride(false);
     state = TrackState.idle;
     curKmh = 0;
 
@@ -310,6 +343,7 @@ class Tracker extends ChangeNotifier {
       elapsedSec: elapsedSec,
       points: List.of(points),
       places: List.of(places),
+      heart: hr.log(limit: AppSettings.i.hrLimit, maxHr: _maxHr),
     );
     if (distance > 0 && !ride.mode.isWalk)
       Maintenance.i.addKm(ride.mode, distance / 1000);
@@ -368,6 +402,7 @@ class Tracker extends ChangeNotifier {
     _checkCrash(now);
 
     final s = AppSettings.i;
+    _heartTick(now, s);
     if (!s.mode.isWalk && !s.announceByKm && movingSec >= _nextAnnounce) {
       _announce();
       _nextAnnounce += s.announceMin * 60;
@@ -383,7 +418,7 @@ class Tracker extends ChangeNotifier {
     final s = AppSettings.i;
     if (s.mode.isWalk) {
       Voice.say(
-        'Đã đi ${sayMeters(distance)}. Thời gian ${sayDur(movingSec)}.',
+        'Đã đi ${sayMeters(distance)}. Thời gian ${sayDur(movingSec)}.$_sayHeart',
       );
       return;
     }
@@ -392,7 +427,7 @@ class Tracker extends ChangeNotifier {
         'Tốc độ trung bình ${sayKmh(avgKmh)}.';
     if (s.mode == VehicleMode.bike)
       text += ' Đã tiêu hao ${kcal.round()} ca lo.';
-    Voice.say(text);
+    Voice.say(text + _sayHeart);
   }
 
   static double _met(double kmh, VehicleMode mode) {

@@ -36,6 +36,13 @@ class AppSettings extends ChangeNotifier {
   List<String> contacts = [];
   bool autoCall = false;
 
+  // Dây đeo ngực đo nhịp tim (xem heart.dart)
+  String hrAddr = '', hrName = '';
+  int birthYear = 0; // 0 = chưa nhập
+  int hrLimit = 0; // báo khi vượt (nhịp/phút), 0 = chưa đặt
+  bool hrLimitSet = false; // người dùng tự chỉnh mức báo
+  bool hrWarn = true, hrSay = true;
+
   // Đọc địa danh khi sang địa bàn mới: 0 tắt, 1 chỉ tỉnh/thành, 2 cả phường/xã
   int placeVoiceBike = 2, placeVoiceMoto = 1;
   // Dự báo đạp xe: giờ đạp quen (phút trong ngày) và giờ nhắc (mặc định 20:00 hôm trước)
@@ -98,6 +105,13 @@ class AppSettings extends ChangeNotifier {
       crashSens = p.getInt('crashSens') ?? crashSens;
       contacts = p.getStringList('contacts') ?? contacts;
       autoCall = p.getBool('autoCall') ?? autoCall;
+      hrAddr = p.getString('hrAddr') ?? '';
+      hrName = p.getString('hrName') ?? '';
+      birthYear = p.getInt('birthYear') ?? 0;
+      hrLimit = p.getInt('hrLimit') ?? 0;
+      hrLimitSet = p.getBool('hrLimitSet') ?? false;
+      hrWarn = p.getBool('hrWarn') ?? true;
+      hrSay = p.getBool('hrSay') ?? true;
       placeVoiceBike = p.getInt('placeVoiceBike') ?? placeVoiceBike;
       placeVoiceMoto = p.getInt('placeVoiceMoto') ?? placeVoiceMoto;
       rideFrom = p.getInt('rideFrom') ?? rideFrom;
@@ -187,6 +201,13 @@ class AppSettings extends ChangeNotifier {
       p.setInt('crashSens', crashSens);
       p.setStringList('contacts', contacts);
       p.setBool('autoCall', autoCall);
+      p.setString('hrAddr', hrAddr);
+      p.setString('hrName', hrName);
+      p.setInt('birthYear', birthYear);
+      p.setInt('hrLimit', hrLimit);
+      p.setBool('hrLimitSet', hrLimitSet);
+      p.setBool('hrWarn', hrWarn);
+      p.setBool('hrSay', hrSay);
       p.setInt('placeVoiceBike', placeVoiceBike);
       p.setInt('placeVoiceMoto', placeVoiceMoto);
       p.setInt('rideFrom', rideFrom);

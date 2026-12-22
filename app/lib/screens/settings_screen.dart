@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'lock_screen.dart' show LockSettings;
 import '../error_log.dart';
 import '../guard.dart';
+import '../heart.dart';
 import '../maintenance.dart';
 import '../models.dart';
 import '../settings.dart';
@@ -11,6 +12,7 @@ import '../storage.dart';
 import '../tracker.dart';
 import '../voice.dart';
 import '../widgets.dart';
+import 'heart_screen.dart';
 import 'maintenance_screen.dart';
 import 'plan_box.dart';
 import 'summary_screen.dart';
@@ -123,6 +125,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 divisions: 120,
                 value: s.weight,
                 onChanged: (v) => s.update((x) => x.weight = v),
+              ),
+              ListTile(
+                leading: const Icon(Icons.favorite, color: kDanger),
+                title: const Text('Cảm biến tim'),
+                subtitle: Text(
+                  Heart.i.paired
+                      ? 'Dây đeo: ${s.hrName}'
+                      : 'Nối dây đeo ngực để xem nhịp tim khi đạp, đi bộ',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute(builder: (_) => const HeartScreen())),
               ),
               _head('Dự báo thời tiết'),
               const Padding(
