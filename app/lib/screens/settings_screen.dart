@@ -84,6 +84,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   );
 
+  /// Hàng nút chọn chiếm trọn bề ngang, chữ tự thu nhỏ cho vừa nút.
+  /// Không đặt vào trailing của ListTile: chữ to thì nút chiếm hết chỗ, tiêu đề bị bóp dọc.
+  Widget _choice<T>(
+    Map<T, String> items,
+    T value,
+    void Function(AppSettings, T) set,
+  ) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+    child: SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<T>(
+        showSelectedIcon: false,
+        segments: [
+          for (final e in items.entries)
+            ButtonSegment(
+              value: e.key,
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(e.value, maxLines: 1, softWrap: false),
+              ),
+            ),
+        ],
+        selected: {value},
+        onSelectionChanged: (v) => AppSettings.i.update((x) => set(x, v.first)),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -199,22 +227,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ] else ...[
-                ListTile(
-                  title: const Text('Nhắc theo'),
-                  trailing: SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: true, label: Text('Quãng đường')),
-                      ButtonSegment(value: false, label: Text('Thời gian')),
-                    ],
-                    selected: {s.announceByKm},
-                    onSelectionChanged: (v) =>
-                        s.update((x) => x.announceByKm = v.first),
-                  ),
+                const ListTile(title: Text('Nhắc theo')),
+                _choice(
+                  const {true: 'Quãng đường', false: 'Thời gian'},
+                  s.announceByKm,
+                  (x, v) => x.announceByKm = v,
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Wrap(
                     spacing: 8,
+                    runSpacing: 8,
                     children: s.announceByKm
                         ? [0.5, 1.0, 2.0, 5.0, 10.0]
                               .map(
@@ -279,18 +302,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   '"Bạn đang vào phường…", "Chào mừng đến tỉnh…"',
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: SegmentedButton<int>(
-                  segments: const [
-                    ButtonSegment(value: 0, label: Text('Tắt')),
-                    ButtonSegment(value: 1, label: Text('Tỉnh/thành')),
-                    ButtonSegment(value: 2, label: Text('Phường/xã')),
-                  ],
-                  selected: {s.placeVoice},
-                  onSelectionChanged: (v) =>
-                      s.update((x) => x.placeVoice = v.first),
-                ),
+              _choice(
+                const {0: 'Tắt', 1: 'Tỉnh/thành', 2: 'Phường/xã'},
+                s.placeVoice,
+                (x, v) => x.placeVoice = v,
               ),
               _head('An toàn'),
               if (!s.mode.isWalk)
@@ -342,18 +357,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: s.crashOn,
                 onChanged: (v) => s.update((x) => x.crashOn = v),
               ),
-              ListTile(
-                title: const Text('Độ nhạy'),
-                trailing: SegmentedButton<int>(
-                  segments: const [
-                    ButtonSegment(value: 0, label: Text('Thấp')),
-                    ButtonSegment(value: 1, label: Text('Vừa')),
-                    ButtonSegment(value: 2, label: Text('Cao')),
-                  ],
-                  selected: {s.crashSens},
-                  onSelectionChanged: (v) =>
-                      s.update((x) => x.crashSens = v.first),
-                ),
+              const ListTile(title: Text('Độ nhạy')),
+              _choice(
+                const {0: 'Thấp', 1: 'Vừa', 2: 'Cao'},
+                s.crashSens,
+                (x, v) => x.crashSens = v,
               ),
               for (var i = 0; i < 3; i++)
                 Padding(
