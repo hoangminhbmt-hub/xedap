@@ -1085,7 +1085,7 @@ class _StayScreenState extends State<StayScreen> {
           const SizedBox(height: 10),
           Text(
             '${s.typeText}. Số km tính từ ${t.place!.short}. '
-            'Booking có sẵn ngày và số người; Google và Agoda thì chọn lại ngày. '
+            'Booking có sẵn ngày và số người; Google, Agoda, Traveloka thì chọn lại ngày. '
             'Vị trí, tên lấy từ bản đồ OpenStreetMap, có thể cũ. Hãy xem kỹ tên và địa chỉ '
             'trên trang đặt phòng trước khi trả tiền.',
             style: _dim,
@@ -1096,7 +1096,7 @@ class _StayScreenState extends State<StayScreen> {
   }
 }
 
-/// Hàng nút đặt phòng: Booking, Google, Agoda, gọi điện. Mở trang ngay trong app;
+/// Hai hàng nút đặt phòng: Booking, Google, Agoda / Traveloka, gọi điện. Mở trang ngay trong app;
 /// quay về thì hỏi đã đặt chưa, để ghim lên đầu mục Tìm chỗ ở.
 class BookBar extends StatefulWidget {
   final Stay s;
@@ -1244,9 +1244,10 @@ class _BookBarState extends State<BookBar> {
     widget.t,
   );
 
-  Widget _btn(BookSite site, String name) => Expanded(
+  Widget _btn(BookSite site, String name, {bool first = false}) => Expanded(
+    flex: 2,
     child: Padding(
-      padding: EdgeInsets.only(left: site == BookSite.booking ? 0 : 6),
+      padding: EdgeInsets.only(left: first ? 0 : 6),
       child: FilledButton(
         style: FilledButton.styleFrom(
           minimumSize: const Size.fromHeight(50),
@@ -1278,14 +1279,19 @@ class _BookBarState extends State<BookBar> {
           ),
         Row(
           children: [
-            _btn(BookSite.booking, 'Booking'),
+            _btn(BookSite.booking, 'Booking', first: true),
             _btn(BookSite.google, 'Google'),
             _btn(BookSite.agoda, 'Agoda'),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            _btn(BookSite.traveloka, 'Traveloka', first: true),
             if (ph != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 6),
-                child: SizedBox(
-                  width: 54,
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 6),
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(50),
@@ -1298,15 +1304,16 @@ class _BookBarState extends State<BookBar> {
                       () async => Uri(scheme: 'tel', path: ph),
                       inApp: false,
                     ),
-                    child: const Column(
+                    child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.call, size: 22),
+                        SizedBox(width: 5),
                         Text(
                           'Gọi',
                           textScaler: TextScaler.noScaling,
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 18,
                             fontWeight: FontWeight.w700,
                           ),
                         ),

@@ -91,12 +91,14 @@ void main() {
       await wait(() => false, max: 40);
     }
     if (sc == 'pickmap') {
+      await t.tap(find.textContaining('Đã lưu (')); // không phụ thuộc máy chủ
+      await settle();
       await t.tap(find.text('Bản đồ'));
       await wait(() => false, max: 6);
       await t.tapAt(t.getCenter(find.byIcon(Icons.directions_bike).last) + const Offset(-60, 10));
-      for (final m in find.byWidgetPredicate((w) => w is GestureDetector && w.behavior == HitTestBehavior.opaque).evaluate().take(40)) {
+      for (final m in find.byWidgetPredicate((w) => w is GestureDetector && w.behavior == HitTestBehavior.opaque).evaluate().take(40).map((e) => e.widget).toList()) {
         if (find.text('Booking').evaluate().isNotEmpty) break;
-        (m.widget as GestureDetector).onTap?.call();
+        (m as GestureDetector).onTap?.call();
         await settle();
       }
       await wait(() => false, max: 8);

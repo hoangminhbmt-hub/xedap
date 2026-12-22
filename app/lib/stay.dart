@@ -245,7 +245,7 @@ Future<String?> townOf(LatLng c) async {
 
 // ---------------- Link đặt phòng ----------------
 
-enum BookSite { agoda, google, booking }
+enum BookSite { agoda, google, booking, traveloka }
 
 /// Tên để tìm: "Khách sạn Sammy Đà Lạt" (tên quá trơ thì thêm chữ Khách sạn)
 String bookQuery(Stay s, String town) {
@@ -264,7 +264,7 @@ String isoDay(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 /// Đã thử 12/2026: Booking.com nhận tên + ngày + số người; Google nhận tên (chọn ngày ở trang đó);
-/// Agoda không nhận tên / toạ độ từ ngoài -> tìm trang Agoda của khách sạn qua Google.
+/// Agoda, Traveloka không nhận tên khách sạn từ ngoài -> tìm trang của khách sạn qua Google.
 Uri bookLink(BookSite site, Stay s, String town, Trip t) {
   final q = bookQuery(s, town);
   return switch (site) {
@@ -282,6 +282,10 @@ Uri bookLink(BookSite site, Stay s, String town, Trip t) {
     }),
     BookSite.agoda => Uri.https('www.google.com', '/search', {
       'q': '$q site:agoda.com',
+      'hl': 'vi',
+    }),
+    BookSite.traveloka => Uri.https('www.google.com', '/search', {
+      'q': '$q site:traveloka.com',
       'hl': 'vi',
     }),
   };
