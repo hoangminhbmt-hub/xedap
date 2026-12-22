@@ -97,6 +97,12 @@ void main() {
     await t.drag(list, const Offset(0, -1000), warnIfMissed: false);
     await t.pump(const Duration(milliseconds: 300));
     await shot(4, null);
+    final off = find.text('Nhắc tắt app cho đỡ tốn pin');
+    for (var i = 0; i < 30 && (off.evaluate().isEmpty || t.getTopLeft(off).dy > 110); i++) {
+      await t.drag(list, const Offset(0, -60), warnIfMissed: false);
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await shot(5, null);
     for (var i = 0; i < 12; i++) {
       await t.drag(list, const Offset(0, -900), warnIfMissed: false);
       await t.pump(const Duration(milliseconds: 100));

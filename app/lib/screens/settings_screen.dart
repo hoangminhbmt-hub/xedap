@@ -307,6 +307,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 s.placeVoice,
                 (x, v) => x.placeVoice = v,
               ),
+              _head('Nhắc tắt app cho đỡ tốn pin'),
+              const ListTile(
+                title: Text('Nhắc khi app chạy không cần thiết quá'),
+              ),
+              for (final row in const [
+                [0, 15],
+                [30, 60],
+              ])
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Row(
+                    children: [
+                      for (final m in row) ...[
+                        if (m != row.first) const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(48),
+                              backgroundColor: s.offMin == m ? kStart : null,
+                              foregroundColor: s.offMin == m
+                                  ? Colors.black
+                                  : Colors.white,
+                            ),
+                            onPressed: () => s.update((x) => x.offMin = m),
+                            child: FittedBox(
+                              child: Text(
+                                m == 0 ? 'Tắt' : '$m phút',
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (s.offMin > 0)
+                SwitchListTile(
+                  title: const Text('Đọc to lời nhắc'),
+                  subtitle: s.voice
+                      ? null
+                      : const Text('Giọng nói đang tắt ở mục trên'),
+                  value: s.offSay,
+                  onChanged: (v) => s.update((x) => x.offSay = v),
+                ),
+              const ListTile(
+                dense: true,
+                subtitle: Text(
+                  'Nhắc khi quên kết thúc chuyến, hoặc nối với xe mà không canh. '
+                  'Đang đạp xe, đi bộ, canh xe thì không nhắc. '
+                  'Từ 21 giờ đến 4 giờ chỉ hiện thông báo, không đọc to.',
+                ),
+              ),
               _head('An toàn'),
               if (!s.mode.isWalk)
                 SwitchListTile(

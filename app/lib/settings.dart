@@ -36,6 +36,10 @@ class AppSettings extends ChangeNotifier {
   List<String> contacts = [];
   bool autoCall = false;
 
+  // Nhắc tắt app khi chạy không cần thiết: sau bao nhiêu phút (0 = tắt), có đọc to không
+  int offMin = 30;
+  bool offSay = true;
+
   // Dây đeo ngực đo nhịp tim (xem heart.dart)
   String hrAddr = '', hrName = '';
   int birthYear = 0; // 0 = chưa nhập
@@ -106,6 +110,8 @@ class AppSettings extends ChangeNotifier {
       crashSens = p.getInt('crashSens') ?? crashSens;
       contacts = p.getStringList('contacts') ?? contacts;
       autoCall = p.getBool('autoCall') ?? autoCall;
+      offMin = p.getInt('offMin') ?? 30;
+      offSay = p.getBool('offSay') ?? true;
       hrAddr = p.getString('hrAddr') ?? '';
       hrName = p.getString('hrName') ?? '';
       birthYear = p.getInt('birthYear') ?? 0;
@@ -203,6 +209,8 @@ class AppSettings extends ChangeNotifier {
       p.setInt('crashSens', crashSens);
       p.setStringList('contacts', contacts);
       p.setBool('autoCall', autoCall);
+      p.setInt('offMin', offMin);
+      p.setBool('offSay', offSay);
       p.setString('hrAddr', hrAddr);
       p.setString('hrName', hrName);
       p.setInt('birthYear', birthYear);

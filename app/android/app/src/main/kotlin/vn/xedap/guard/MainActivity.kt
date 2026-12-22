@@ -64,6 +64,7 @@ class MainActivity : FlutterFragmentActivity() {
                 events = sink
                 GuardService.listeners.add(listener)
                 GuardService.onShutdown = { runOnUiThread { events?.success(mapOf("shutdown" to true)) } }
+                OffReminder.onKeep = { runOnUiThread { events?.success(mapOf("offKeep" to true)) } }
                 schedulePush()
             }
 
@@ -71,6 +72,8 @@ class MainActivity : FlutterFragmentActivity() {
                 events = null
                 GuardService.listeners.remove(listener)
                 GuardService.onShutdown = null
+                OffReminder.onKeep = null
+                GuardService.riding = false
             }
         })
         val link = HeartLink(applicationContext) { heartEvents?.success(it) }
@@ -103,6 +106,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
         heartEvents = null
+        GuardService.riding = false
         heart?.close()
         heart = null
         super.cleanUpFlutterEngine(engine)
@@ -265,6 +269,18 @@ class MainActivity : FlutterFragmentActivity() {
                 result.success(null)
             }
             "events" -> result.success(GuardService.readEvents(this))
+            "riding" -> { GuardService.riding = call.arguments as Boolean; result.success(null) }
+            "offPrefs" -> {
+                call.argument<Int>("min")?.let { prefs.offMin = it }
+                call.argument<Boolean>("say")?.let { prefs.offSay = it }
+                result.success(null)
+            }
+            "offNotice" -> {
+                OffReminder.show(this, call.argument<String>("title") ?: "",
+                    call.argument<String>("text") ?: "", call.argument<String>("off") ?: "Tắt hẳn")
+                result.success(null)
+            }
+            "offCancel" -> { OffReminder.cancel(this); result.success(null) }
             "clearEvents" -> { GuardService.clearEvents(this); result.success(null) }
             "askPerms" -> {
                 val list = (call.arguments as List<*>).filterIsInstance<String>()

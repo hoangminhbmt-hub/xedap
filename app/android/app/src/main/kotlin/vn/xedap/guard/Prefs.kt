@@ -69,6 +69,16 @@ class Prefs(ctx: Context) {
         parkTime = System.currentTimeMillis()
     }
 
+    /** Nhắc tắt app khi nối xe mà không canh, sau bấy nhiêu phút (0 = tắt) */
+    var offMin: Int
+        get() = sp.getInt("offMin", 30)
+        set(v) = sp.edit().putInt("offMin", v).apply()
+
+    /** Đọc to lời nhắc tắt app */
+    var offSay: Boolean
+        get() = sp.getBoolean("offSay", true)
+        set(v) = sp.edit().putBoolean("offSay", v).apply()
+
     /** Người dùng đã bấm "Dừng chạy nền" */
     var stopped: Boolean
         get() = sp.getBoolean("stopped", false)

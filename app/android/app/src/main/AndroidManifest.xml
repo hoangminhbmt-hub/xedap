@@ -77,6 +77,9 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice"/>
 
+        <!-- Hai nút trên thông báo nhắc tắt app -->
+        <receiver android:name="vn.xedap.guard.OffReceiver" android:exported="false"/>
+
         <!-- Chia sẻ ảnh thẳng vào Facebook, Zalo, Messenger, Instagram -->
         <provider
             android:name="vn.xedap.guard.XeFileProvider"

@@ -2,6 +2,7 @@ package vn.xedap.guard
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -67,6 +68,11 @@ class GuardService : Service() {
 
         /** Ứng dụng đang mở thì giao cho Flutter tắt hẳn (lưu chuyến đang ghi, đọc thông báo, đóng app) */
         var onShutdown: (() -> Unit)? = null
+
+        /** Đang ghi chuyến đi (Flutter báo sang): việc nhắc tắt app để bên đó lo */
+        var riding = false
+
+        private const val ACTION_OFF_CHECK = "vn.xedap.guard.OFF_CHECK"
 
         /** Hàm vẽ lại giao diện, gọi trên luồng chính */
         val listeners = mutableSetOf<() -> Unit>()
@@ -155,6 +161,9 @@ class GuardService : Service() {
         initTts()
         createChannels()
         registerReceiver(btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        val f = IntentFilter(ACTION_OFF_CHECK)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(offCheckReceiver, f, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(offCheckReceiver, f)
         handler.post(tick)
     }
 
@@ -164,8 +173,7 @@ class GuardService : Service() {
                 // Nút "Tắt hẳn" trên thông báo
                 val ui = onShutdown
                 if (ui != null) ui() else {
-                    speak("Đã tắt hẳn Hành Trình. Ứng dụng không còn chạy nền.")
-                    stopGuardService(if (ttsReady && prefs.guardVoice) 3500L else 0L)
+                    stopFromNotice()
                 }
                 return START_NOT_STICKY
             }
@@ -186,6 +194,9 @@ class GuardService : Service() {
         instance = null
         handler.removeCallbacksAndMessages(null)
         try { unregisterReceiver(btReceiver) } catch (e: Exception) { }
+        try { unregisterReceiver(offCheckReceiver) } catch (e: Exception) { }
+        setOffAlarm(null)
+        if (offShown) OffReminder.cancel(this)
         closeGatt()
         siren.stop()
         releaseWakeLock()
@@ -511,6 +522,59 @@ class GuardService : Service() {
         wakeLock = null
     }
 
+    // =====================================================================
+    //  Nhắc tắt app: nối (hoặc đang tìm) xe mà không canh, app không mở
+    // =====================================================================
+    val offNag = OffNag()
+    private var offShown = false
+    private var offAlarmAt: Long? = null
+
+    /** Tắt hẳn từ nút trên thông báo khi giao diện không còn chạy */
+    fun stopFromNotice() {
+        speak("Đã tắt hẳn Hành Trình. Ứng dụng không còn chạy nền.")
+        stopGuardService(if (ttsReady && prefs.guardVoice) 3500L else 0L)
+    }
+
+    private fun offCheck(now: Long) {
+        val busy = guard || prefs.armAway || riding
+        val min = prefs.offMin
+        if (offNag.feed(now, busy, uiVisible, min)) {
+            offShown = true
+            val m = offNag.minutes(now)
+            OffReminder.show(
+                this, "Tắt app cho đỡ tốn pin?",
+                if (linked) "App nối với xe $m phút rồi mà không canh xe."
+                else "App chạy nền $m phút rồi mà chưa nối được với xe.",
+                "Tắt hẳn",
+            )
+            if (prefs.offSay && ttsReady && !OffReminder.night()) {
+                try { tts?.speak(OffReminder.SAY, TextToSpeech.QUEUE_ADD, null, "off$now") } catch (e: Exception) { }
+            }
+            addLog("Nhắc tắt app cho đỡ tốn pin")
+        } else if (offShown && (busy || uiVisible)) {
+            offShown = false
+            if (!riding) OffReminder.cancel(this)
+        }
+        setOffAlarm(offNag.dueAt(min))
+    }
+
+    /** Màn hình tắt thì bộ đếm mỗi giây có thể ngủ theo máy: hẹn hệ thống đánh thức đúng lúc cần nhắc */
+    private fun setOffAlarm(at: Long?) {
+        if (at == offAlarmAt) return
+        offAlarmAt = at
+        val am = getSystemService(AlarmManager::class.java) ?: return
+        val p = PendingIntent.getBroadcast(this, 43, Intent(ACTION_OFF_CHECK).setPackage(packageName),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        try {
+            if (at == null) am.cancel(p)
+            else am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at + 500, p)
+        } catch (e: Exception) { }
+    }
+
+    private val offCheckReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = offCheck(SystemClock.elapsedRealtime())
+    }
+
     // Mỗi giây: phát hiện mất tín hiệu sớm hơn sự kiện ngắt kết nối
     private val tick = object : Runnable {
         override fun run() {
@@ -518,6 +582,7 @@ class GuardService : Service() {
             if (connected && rxCount > 0 && !sleeping && now - lastRx > Proto.STALE_MS) {
                 lostAlarm("Không nhận được tín hiệu từ xe.")
             }
+            offCheck(now)
             handler.postDelayed(this, 1000)
         }
     }

@@ -19,6 +19,9 @@ class Guard extends ChangeNotifier {
   /// Bấm "Tắt hẳn" trên thông báo canh xe (tăng mỗi lần bấm)
   final shutdownReq = ValueNotifier<int>(0);
 
+  /// Bấm "Để chạy tiếp" trên thông báo nhắc tắt app (tăng mỗi lần bấm)
+  final offKeep = ValueNotifier<int>(0);
+
   bool get running => s['running'] == true;
   bool get connected => s['connected'] == true;
   bool get linked => s['linked'] == true;
@@ -53,6 +56,10 @@ class Guard extends ChangeNotifier {
       final m = Map<String, dynamic>.from(e as Map);
       if (m['shutdown'] == true) {
         shutdownReq.value++;
+        return;
+      }
+      if (m['offKeep'] == true) {
+        offKeep.value++;
         return;
       }
       if (m.containsKey('openTab')) {
@@ -130,6 +137,14 @@ class Guard extends ChangeNotifier {
   /// Thông báo trên điện thoại; bấm vào mở app tại [tab]
   static Future<void> notify(int id, String title, String text, {String tab = 'maint'}) =>
       _call('notify', {'id': id, 'title': title, 'text': text, 'tab': tab});
+
+  // ---- Nhắc tắt app cho đỡ tốn pin (OffReminder.kt) ----
+  static Future<void> riding(bool on) => _call('riding', on);
+  static Future<void> offPrefs(int min, bool say) =>
+      _call('offPrefs', {'min': min, 'say': say});
+  static Future<void> offNotice(String title, String text, String off) =>
+      _call('offNotice', {'title': title, 'text': text, 'off': off});
+  static Future<void> offCancel() => _call('offCancel');
   Future<void> mute() => _call('mute');
   Future<void> testSiren() => _call('testSiren');
   Future<void> sleepBike() => _call('sleepBike');

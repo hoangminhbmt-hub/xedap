@@ -13,6 +13,7 @@ import 'guard.dart';
 import 'heart.dart';
 import 'maintenance.dart';
 import 'models.dart';
+import 'off_nag.dart';
 import 'places.dart';
 import 'settings.dart';
 import 'voice.dart';
@@ -166,6 +167,8 @@ class Tracker extends ChangeNotifier {
     _nextWalkSay = s.walkAnnounceM.toDouble();
     _walk.reset();
     _nextHydrate = 20 * 60;
+    _still.reset(DateTime.now(), 0);
+    Guard.riding(true);
     hr = HrTrack();
     if (s.mode != VehicleMode.moto) Heart.i.ride(true);
     state = TrackState.running;
@@ -215,6 +218,38 @@ class Tracker extends ChangeNotifier {
     }
     notifyListeners();
     return null;
+  }
+
+  // ---------------- Quên kết thúc chuyến: nhắc tắt app ----------------
+  final offNag = OffNag();
+  final _still = StillWatch(DateTime.now());
+  bool _offShown = false;
+
+  void _offTick(DateTime now) {
+    final s = AppSettings.i;
+    if (offNag.feed(now, _still.since, s.offMin)) {
+      final m = now.difference(_still.since).inMinutes;
+      _offShown = true;
+      Guard.offNotice(
+        'Bạn đã đi xong chưa?',
+        state == TrackState.paused
+            ? 'Chuyến đi tạm dừng $m phút rồi mà app vẫn chạy, tốn pin.'
+            : 'Đã dừng $m phút mà app vẫn đang ghi, tốn pin.',
+        'Lưu và tắt hẳn',
+      );
+      if (s.offSay && !OffNag.night(now)) Voice.say(OffNag.say);
+    } else if (_offShown && !offNag.shown) {
+      _offClear(); // đã đi tiếp
+    }
+  }
+
+  @visibleForTesting
+  void offTickForTest(DateTime now) => _offTick(now);
+
+  void _offClear() {
+    if (!_offShown) return;
+    _offShown = false;
+    Guard.offCancel();
   }
 
   // ---------------- Nhịp tim ----------------
@@ -299,6 +334,7 @@ class Tracker extends ChangeNotifier {
     if (state != TrackState.running) return;
     _tick();
     state = TrackState.paused;
+    _still.reset(DateTime.now(), distance);
     curKmh = 0;
     Voice.say('Tạm dừng hành trình.');
     notifyListeners();
@@ -307,6 +343,7 @@ class Tracker extends ChangeNotifier {
   void resume() {
     if (state != TrackState.paused) return;
     state = TrackState.running;
+    _still.reset(DateTime.now(), distance);
     _last = null; // tránh cộng một đoạn nhảy vị trí
     _walk.reset();
     _lastTick = DateTime.now();
@@ -326,6 +363,8 @@ class Tracker extends ChangeNotifier {
     _impactAt = null;
     WakelockPlus.disable();
     Heart.i.ride(false);
+    Guard.riding(false);
+    _offClear();
     state = TrackState.idle;
     curKmh = 0;
 
@@ -396,6 +435,7 @@ class Tracker extends ChangeNotifier {
       _movingMs += now.difference(_lastTick ?? now).inMilliseconds;
     }
     _lastTick = now;
+    if (state != TrackState.idle) _offTick(now);
     if (state != TrackState.running) return;
 
     // Mất tín hiệu GPS quá 5 giây: coi như tốc độ bằng 0.
@@ -478,6 +518,7 @@ class Tracker extends ChangeNotifier {
       }
     }
     _last = p;
+    _still.feed(now, p.latitude, p.longitude, distance);
     curKmh = kmh;
     _speeds.add((now, kmh));
     while (_speeds.isNotEmpty &&

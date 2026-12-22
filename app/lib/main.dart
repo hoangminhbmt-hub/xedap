@@ -26,6 +26,18 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   ErrorLog.install(); // ghi lỗi vào nhật ký (Cài đặt → Thử nghiệm)
   await AppSettings.i.load();
+  // phần nối xe chạy ở tầng Android: gửi cài đặt nhắc tắt app sang, đổi thì gửi lại
+  (int, bool)? sent;
+  void syncOff() {
+    final s = AppSettings.i, v = (s.offMin, s.offSay && s.voice);
+    if (v == sent) return;
+    sent = v;
+    Guard.offPrefs(v.$1, v.$2);
+  }
+
+  syncOff();
+  AppSettings.i.addListener(syncOff);
+  Guard.i.offKeep.addListener(Tracker.i.offNag.keepOn);
   await Maintenance.i.load();
   await AppLock.i.load();
   // đăng ký trước MaterialApp: nút Back khi đang khoá không lùi màn phía sau
