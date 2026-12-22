@@ -66,9 +66,22 @@ double minZoomFor(MapLabel l) => switch (l.prio) {
   _ => 16.5,
 };
 
-Widget osmAttribution() => const SimpleAttributionWidget(
-  source: Text(kMapCredit),
-  backgroundColor: Colors.black54,
+/// Ghi nguồn bản đồ (bắt buộc): một dòng nhỏ ở góc, cỡ cố định để không che bản đồ khi máy để chữ to
+Widget osmAttribution() => const Align(
+  alignment: Alignment.bottomRight,
+  child: IgnorePointer(
+    child: ColoredBox(
+      color: Colors.black54,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        child: Text(
+          kMapCredit,
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(fontSize: 10, color: Colors.white),
+        ),
+      ),
+    ),
+  ),
 );
 
 /// Mỗi ô bản đồ chỉ chờ tối đa [limit]: quá hạn coi như lỗi -> flutter_map tự lấy ô đó

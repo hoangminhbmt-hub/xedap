@@ -9,7 +9,8 @@ import 'weather.dart' show getJson;
 enum Vehicle {
   car('Ô tô', 'car-fast', 'd', 'driving'),
   moto('Xe máy', 'moped', 'l', 'two-wheeler'),
-  bike('Xe đạp', 'trekking', 'b', 'bicycling');
+  bike('Xe đạp', 'trekking', 'b', 'bicycling'),
+  walk('Đi bộ', 'hiking-mountain', 'w', 'walking');
 
   final String label, profile, gCode, gMode;
   const Vehicle(this.label, this.profile, this.gCode, this.gMode);
@@ -17,6 +18,11 @@ enum Vehicle {
 
 /// Xe đạp xa hơn mức này (đường chim bay) thì không tính: quá sức, máy chủ cũng hay từ chối
 const kBikeMax = 60000.0;
+const kWalkMax = 15000.0;
+
+/// [m] mét chim bay có quá xa với xe đạp / đi bộ không
+bool tooFar(Vehicle v, double m) =>
+    v == Vehicle.bike && m > kBikeMax || v == Vehicle.walk && m > kWalkMax;
 
 const _dist = Distance();
 
@@ -97,6 +103,7 @@ NavRoute? parseNav(Map<String, dynamic>? j, Vehicle v) {
       // máy chủ tính xe máy như xe 50 phân khối chạy rất chậm -> tự ước tính
       Vehicle.moto => km / (km < 15 ? 28 : 40) * 3600,
       Vehicle.bike => km / 14 * 3600 + climb * 6,
+      Vehicle.walk => km / 4.5 * 3600 + climb * 6,
     };
     return NavRoute(pts, cum, turns, sec.round(), banned);
   } catch (_) {
@@ -107,11 +114,18 @@ NavRoute? parseNav(Map<String, dynamic>? j, Vehicle v) {
 /// Bảng chọn xe đang mở: danh sách chỗ ở tạm ngừng hỏi số km, nhường máy chủ cho việc chỉ đường
 bool navBusy = false;
 
-/// Tính đường. Máy chủ bận thì thử lại một lần. null = không tính được.
+/// Tính đường. Máy chủ bận thì thử lại. null = không tính được.
 Future<NavRoute?> fetchNav(Vehicle v, LatLng a, LatLng b) async {
   String p(LatLng x) =>
       '${x.longitude.toStringAsFixed(6)},${x.latitude.toStringAsFixed(6)}';
-  for (final profile in [v.profile, v == Vehicle.car ? 'car-eco' : v.profile]) {
+  final spare = switch (v) {
+    Vehicle.car => 'car-eco',
+    Vehicle.walk => 'shortest',
+    _ => v.profile,
+  };
+  // máy chủ miễn phí hay bận với đường xa: thử tối đa 4 lần, mỗi lần chờ lâu hơn
+  for (final (i, profile) in [v.profile, spare, v.profile, spare].indexed) {
+    if (i > 0) await Future<void>.delayed(Duration(seconds: i));
     final r = parseNav(
       await getJson(
         Uri.https('brouter.de', '/brouter', {
@@ -125,7 +139,6 @@ Future<NavRoute?> fetchNav(Vehicle v, LatLng a, LatLng b) async {
       v,
     );
     if (r != null) return r;
-    await Future<void>.delayed(const Duration(seconds: 1));
   }
   return null;
 }
@@ -301,6 +314,7 @@ class NavGuide {
       Vehicle.car => (60.0, 300.0),
       Vehicle.moto => (45.0, 200.0),
       Vehicle.bike => (30.0, 120.0),
+      Vehicle.walk => (15.0, 60.0),
     };
     final near = (speed * 7).clamp(nearMin, 220.0);
     final far = (speed * 28).clamp(farMin, 900.0);
@@ -349,7 +363,10 @@ Uri googleWeb(Vehicle v, LatLng b) =>
 class NavPrefs {
   static Future<Vehicle> vehicle() async {
     final p = await SharedPreferences.getInstance();
-    return Vehicle.values[(p.getInt('navVehicle') ?? 0).clamp(0, 2)];
+    return Vehicle.values[(p.getInt('navVehicle') ?? 0).clamp(
+      0,
+      Vehicle.values.length - 1,
+    )];
   }
 
   static Future<void> setVehicle(Vehicle v) async =>

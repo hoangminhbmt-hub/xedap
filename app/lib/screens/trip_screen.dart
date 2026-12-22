@@ -6,7 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../fc_place.dart';
 import '../forecast.dart' show dayShort;
-import '../nav.dart' show navBusy;
+import '../nav.dart' show NavPrefs, Vehicle, navBusy;
 import '../poi.dart';
 import '../settings.dart';
 import '../stay.dart';
@@ -633,12 +633,19 @@ class _StayScreenState extends State<StayScreen> {
   bool _routing = true, _finding = false;
   List<(Poi, double)>? _pois;
   late final Future<String?> _town;
+  Vehicle _v = Vehicle.car; // loại xe dùng gần nhất
+
+  Future<void> _loadVehicle() async {
+    final v = await NavPrefs.vehicle();
+    if (mounted) setState(() => _v = v);
+  }
 
   @override
   void initState() {
     super.initState();
     _loadRoute();
     _town = townOf(s.pos);
+    _loadVehicle();
   }
 
   Future<void> _loadRoute() async {
@@ -861,6 +868,26 @@ class _StayScreenState extends State<StayScreen> {
           const SizedBox(height: 8),
           _map(),
           const SizedBox(height: 8),
+          NavButton(s, big: true, onClosed: _loadVehicle),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+            ),
+            onPressed: () async {
+              if (!await openGoogle(_v, s.pos) && mounted) {
+                _snack('Không mở được Google Maps trên máy này.');
+              }
+            },
+            icon: Icon(vehicleIcon(_v)),
+            label: FittedBox(
+              child: Text(
+                'Google Maps (${_v.label.toLowerCase()})',
+                style: _big,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
           _panel(
             _routing
                 ? const Text('Đang tính đường đạp xe…', style: _big)
@@ -887,8 +914,6 @@ class _StayScreenState extends State<StayScreen> {
                     ],
                   ),
           ),
-          const SizedBox(height: 10),
-          NavButton(s, big: true),
           _head('Xem giá và đặt phòng'),
           Text(
             '${dayShort(t.from)} – ${dayShort(t.to)}, ${t.guests} người',
@@ -977,11 +1002,12 @@ class _StayScreenState extends State<StayScreen> {
   }
 }
 
-/// Nút "Chỉ đường" đến chỗ ở, mở bảng chọn ô tô / xe máy / xe đạp
+/// Nút "Chỉ đường" đến chỗ ở, mở bảng chọn ô tô / xe máy / xe đạp / đi bộ
 class NavButton extends StatelessWidget {
   final Stay s;
   final bool big;
-  const NavButton(this.s, {this.big = false, super.key});
+  final VoidCallback? onClosed;
+  const NavButton(this.s, {this.big = false, this.onClosed, super.key});
   @override
   Widget build(BuildContext context) => FilledButton.icon(
     style: FilledButton.styleFrom(
@@ -989,7 +1015,10 @@ class NavButton extends StatelessWidget {
       backgroundColor: kStart,
       foregroundColor: Colors.black,
     ),
-    onPressed: () => showNavSheet(context, s.name, s.pos),
+    onPressed: () async {
+      await showNavSheet(context, s.name, s.pos);
+      onClosed?.call();
+    },
     icon: const Icon(Icons.navigation),
     label: Text(big ? 'Chỉ đường đến đây' : 'Chỉ đường', style: _big),
   );

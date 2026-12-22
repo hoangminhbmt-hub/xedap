@@ -16,10 +16,11 @@ import '../widgets.dart';
 const _dim = TextStyle(fontSize: 14, color: Colors.white60);
 const _big = TextStyle(fontSize: 17, fontWeight: FontWeight.w700);
 
-IconData _vehicleIcon(Vehicle v) => switch (v) {
+IconData vehicleIcon(Vehicle v) => switch (v) {
   Vehicle.car => Icons.directions_car,
   Vehicle.moto => Icons.two_wheeler,
   Vehicle.bike => Icons.directions_bike,
+  Vehicle.walk => Icons.directions_walk,
 };
 
 IconData _turnIcon(Turn? t) => switch (t?.cmd) {
@@ -34,6 +35,16 @@ IconData _turnIcon(Turn? t) => switch (t?.cmd) {
   13 || 14 => Icons.roundabout_right,
   _ => Icons.straight,
 };
+
+/// Mở Google Maps dẫn đường; máy không có app thì mở trang web. false = không mở được.
+Future<bool> openGoogle(Vehicle v, LatLng dest) async {
+  for (final u in [googleNav(v, dest), googleWeb(v, dest)]) {
+    try {
+      if (await launchUrl(u, mode: LaunchMode.externalApplication)) return true;
+    } catch (_) {}
+  }
+  return false;
+}
 
 /// Bảng chọn xe rồi chỉ đường đến [dest].
 Future<void> showNavSheet(BuildContext context, String name, LatLng dest) =>
@@ -120,11 +131,11 @@ class _NavSheetState extends State<NavSheet> {
     }
   }
 
-  bool get _bikeTooFar =>
-      _me != null && const Distance()(_me!, widget.dest) > kBikeMax;
+  bool _far(Vehicle v) =>
+      _me != null && tooFar(v, const Distance()(_me!, widget.dest));
 
   Future<void> _load(Vehicle v) async {
-    if (v == Vehicle.bike && _bikeTooFar) {
+    if (_far(v)) {
       setState(() => _busy.remove(v));
       return;
     }
@@ -140,32 +151,17 @@ class _NavSheetState extends State<NavSheet> {
   String _sub(Vehicle v) {
     if (_err != null) return 'Chưa có vị trí của bạn';
     if (_me == null) return 'Đang tìm vị trí của bạn…';
-    if (v == Vehicle.bike && _bikeTooFar) {
+    if (_far(v)) {
       return 'Xa quá, hãy chọn ô tô hoặc xe máy';
     }
     if (_busy.contains(v)) return 'Đang tính đường…';
     final r = _routes[v];
     if (r == null) return 'Chưa tính được đường';
-    return '${distText(r.meters)} · khoảng ${durText(r.seconds)}';
+    return '${distText(r.meters)} · ~${durText(r.seconds)}';
   }
 
   Future<void> _google() async {
-    try {
-      if (await launchUrl(
-        googleNav(_v, widget.dest),
-        mode: LaunchMode.externalApplication,
-      )) {
-        return;
-      }
-    } catch (_) {}
-    try {
-      if (await launchUrl(
-        googleWeb(_v, widget.dest),
-        mode: LaunchMode.externalApplication,
-      )) {
-        return;
-      }
-    } catch (_) {}
+    if (await openGoogle(_v, widget.dest)) return;
     if (mounted) {
       setState(() => _err = 'Không mở được Google Maps trên máy này.');
     }
@@ -191,11 +187,11 @@ class _NavSheetState extends State<NavSheet> {
             NavPrefs.setVehicle(v);
           },
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Row(
               children: [
                 Icon(
-                  _vehicleIcon(v),
+                  vehicleIcon(v),
                   size: 32,
                   color: on ? kStart : Colors.white,
                 ),
@@ -277,7 +273,7 @@ class _NavSheetState extends State<NavSheet> {
     ];
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -288,7 +284,7 @@ class _NavSheetState extends State<NavSheet> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
             ),
-            const Text('Từ chỗ bạn đang đứng, đi bằng:', style: _dim),
+            const Text('Từ chỗ bạn đứng, đi bằng:', style: _dim),
             const SizedBox(height: 10),
             for (final v in Vehicle.values) _row(v),
             if (_err != null)
@@ -474,11 +470,11 @@ class _NavScreenState extends State<NavScreen> {
     final h = _g.off && f.speed > 1.5 && f.heading != null
         ? f.heading!
         : _g.roadBearing;
-    _map.moveAndRotate(
-      _g.off ? f.pos : _g.snapped,
-      widget.v == Vehicle.car ? 16.5 : 17,
-      -h,
-    );
+    _map.moveAndRotate(_g.off ? f.pos : _g.snapped, switch (widget.v) {
+      Vehicle.car => 16.5,
+      Vehicle.walk => 17.5,
+      _ => 17,
+    }, -h);
   }
 
   Widget _top() {

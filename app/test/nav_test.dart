@@ -66,6 +66,14 @@ void main() {
     expect(s[1], 'Còn 400 mét, rẽ phải');
   });
 
+  test('đi bộ: nhắc gần, giới hạn 15 km', () {
+    final s = drive(NavGuide(Vehicle.walk, _l()), 1.3);
+    expect(s[1], 'Còn 60 mét, rẽ phải');
+    expect(s.last, 'Đã đến nơi');
+    expect([tooFar(Vehicle.walk, 16000), tooFar(Vehicle.bike, 16000), tooFar(Vehicle.car, 200000)], [true, false, false]);
+    expect('${googleNav(Vehicle.walk, const LatLng(11.9, 108.4))}', endsWith('mode=w'));
+  });
+
   test('GPS lệch 15 m vẫn bám đường', () {
     expect(drive(NavGuide(Vehicle.bike, _l()), 4, side: 15).last, 'Đã đến nơi');
   });
