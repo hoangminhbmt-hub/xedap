@@ -158,6 +158,57 @@ void main() {
     expect(AppSettings.i.fcPlace!.name, 'Sammy');
   });
 
+  test('đọc bảng số km: thiếu hoặc hỏng thì bỏ', () {
+    expect(parseRoadTable({'code': 'Ok', 'distances': [[0, 812.4, null]]}, 2), [812.4, null]);
+    expect(parseRoadTable({'code': 'Ok', 'distances': [[0, 1]]}, 2), isNull);
+    expect(parseRoadTable({'code': 'NoTable'}, 2), isNull);
+    expect(parseRoadTable(null, 2), isNull);
+  });
+
+  testWidgets('danh sách xếp gần trước theo đúng số km đang hiện', (t) async {
+    // chim bay: A < B < C; đường đi: C 0,8 < B 1,4 < A 1,5
+    const a = Stay('A', 'hotel', 11.941, 108.44), b = Stay('B', 'hotel', 11.942, 108.44), c = Stay('C', 'hotel', 11.943, 108.44);
+    SharedPreferences.setMockInitialValues({});
+    await (Trip(from: DateTime(2030, 1, 1), place: const FcPlace('Nơi thử xếp', 11.94, 108.44))
+          ..toggle(b)
+          ..toggle(a)
+          ..toggle(c))
+        .save();
+    t.view.physicalSize = const Size(900, 1800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final real = TripScreen.askRoads;
+    addTearDown(() => TripScreen.askRoads = real);
+    final km = {11.941: 1500.0, 11.942: 1400.0, 11.943: 800.0};
+    var calls = 0;
+    TripScreen.askRoads = (_, to) async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      return ++calls <= 2 ? null : [for (final p in to) km[p.latitude]];
+    };
+    List<String> order() {
+      final l = [for (final n in ['A', 'B', 'C']) (n, t.getTopLeft(find.text(n)).dy)]..sort((x, y) => x.$2.compareTo(y.$2));
+      return [for (final x in l) x.$1];
+    }
+
+    await t.pumpWidget(const MaterialApp(home: TripScreen()));
+    await t.pump();
+    await t.pump();
+    await t.tap(find.textContaining('Đã lưu ('));
+    await t.pump();
+    expect(order(), ['A', 'B', 'C']);
+    expect(find.text('chim bay'), findsNWidgets(3));
+    expect(find.textContaining('đang tính đường đi'), findsOneWidget);
+    await t.pump(const Duration(seconds: 2)); // lần đầu máy chủ hỏng: vẫn chim bay
+    expect(find.text('chim bay'), findsNWidgets(3));
+    for (var i = 0; i < 20; i++) {
+      await t.pump(const Duration(seconds: 1)); // tự hỏi lại
+    }
+    expect(order(), ['C', 'B', 'A']);
+    expect(find.text('đường đi'), findsNWidgets(3));
+    expect(find.text('0,8 km'), findsOneWidget);
+    expect(find.textContaining('gần nhất trước'), findsOneWidget);
+  });
+
   test('phòng đã đặt: lưu, xếp theo ngày, tự bỏ sau ngày trả phòng', () async {
     SharedPreferences.setMockInitialValues({});
     const a = Stay('A', 'hotel', 11.9, 108.4), b = Stay('B', 'hotel', 11.8, 108.4);

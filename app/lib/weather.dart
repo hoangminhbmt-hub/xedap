@@ -114,14 +114,15 @@ String _date(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 /// GET JSON (Open-Meteo...): lỗi mạng / mã lỗi -> null
-Future<Map<String, dynamic>?> getJson(Uri uri) => _get(uri);
+Future<Map<String, dynamic>?> getJson(Uri uri, {int seconds = 12}) =>
+    _get(uri, seconds: seconds);
 
-Future<Map<String, dynamic>?> _get(Uri uri) async {
+Future<Map<String, dynamic>?> _get(Uri uri, {int seconds = 12}) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final req = await client.getUrl(uri);
     req.headers.set(HttpHeaders.userAgentHeader, 'HanhTrinh/1.9 (Android app)');
-    final res = await req.close().timeout(const Duration(seconds: 12));
+    final res = await req.close().timeout(Duration(seconds: seconds));
     if (res.statusCode != 200) return null;
     return jsonDecode(await res.transform(utf8.decoder).join()) as Map<String, dynamic>;
   } catch (_) {

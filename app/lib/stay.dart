@@ -164,6 +164,45 @@ Future<BikeRoute?> fetchRoute(LatLng a, LatLng b) async {
   );
 }
 
+// ---------------- Số km đường đi của cả danh sách ----------------
+
+/// Đọc trả lời của máy chủ: số mét từ nơi đạp xe đến từng chỗ (null = không có đường tới).
+/// Trả về null khi trả lời hỏng hoặc thiếu.
+List<double?>? parseRoadTable(Map<String, dynamic>? j, int n) {
+  try {
+    final row = (j!['distances'] as List).first as List;
+    if (j['code'] != 'Ok' || row.length != n + 1) return null;
+    return [for (final x in row.skip(1)) (x as num?)?.toDouble()];
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Số mét đường xe đạp từ [from] đến từng nơi, hỏi gộp một lần (tối đa [roadBatch] nơi).
+/// Hỏi nhiều lần liền nhau thì máy chủ giữ lại khoảng 10 giây, nên đừng chia nhỏ.
+const roadBatch = 300;
+Future<List<double?>?> fetchRoadTable(LatLng from, List<LatLng> to) async {
+  String p(LatLng x) =>
+      '${x.longitude.toStringAsFixed(5)},${x.latitude.toStringAsFixed(5)}';
+  return parseRoadTable(
+    await getJson(
+      Uri.https(
+        'routing.openstreetmap.de',
+        '/routed-bike/table/v1/driving/${[from, ...to].map(p).join(';')}',
+        {'sources': '0', 'annotations': 'distance'},
+      ),
+      seconds: 25,
+    ),
+    to.length,
+  );
+}
+
+/// Xếp gần trước theo đúng số km đang hiện: đường đi, chưa có thì chim bay
+List<(Stay, double)> byShownKm(
+  List<(Stay, double)> l,
+  double? Function(Stay s) road,
+) => [...l]..sort((a, b) => (road(a.$1) ?? a.$2).compareTo(road(b.$1) ?? b.$2));
+
 /// Địa điểm dọc đường kèm khoảng cách từ nơi xuất phát, xếp theo thứ tự gặp trên đường.
 List<(Poi, double)> alongRoute(
   List<Poi> pois,

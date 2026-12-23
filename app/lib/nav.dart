@@ -112,9 +112,6 @@ NavRoute? parseNav(Map<String, dynamic>? j, Vehicle v) {
   }
 }
 
-/// Đang tính đường để dẫn đi: danh sách chỗ ở tạm ngừng hỏi số km, nhường máy chủ cho việc chỉ đường
-bool navBusy = false;
-
 /// Tính đường. Máy chủ bận thì thử lại. null = không tính được.
 Future<NavRoute?> fetchNav(Vehicle v, LatLng a, LatLng b) async {
   String p(LatLng x) =>

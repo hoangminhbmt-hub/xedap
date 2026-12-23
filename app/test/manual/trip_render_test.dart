@@ -35,7 +35,14 @@ void main() {
         'place': const FcPlace('Hồ Xuân Hương, Đà Lạt, Lâm Đồng', 11.9417, 108.4465).toJson(),
         if (Platform.environment['SCREEN'] == 'booked')
           'booked': [{'s': {'n': 'Ngoc Mai Guesthouse', 't': 'hostel', 'a': 11.9356437, 'o': 108.4328188}, 'f': '2099-12-23', 'n': 1, 'g': 2}],
-        'saved': [{'n': 'Sammy', 't': 'hotel', 'a': 11.9356437, 'o': 108.4328188, 'p': '+84633545454'}],
+        'saved': [{'n': 'Sammy', 't': 'hotel', 'a': 11.9356437, 'o': 108.4328188, 'p': '+84633545454'},
+          if (Platform.environment['SCREEN'] == 'saved') ...[
+            {'n': 'Dalat Palace', 't': 'hotel', 'a': 11.93712, 'o': 108.44168},
+            {'n': 'Colline', 't': 'hotel', 'a': 11.94325, 'o': 108.43540},
+            {'n': 'Ngọc Lan', 't': 'hotel', 'a': 11.94136, 'o': 108.43693},
+            {'n': 'Du Parc', 't': 'hotel', 'a': 11.93763, 'o': 108.43920},
+          ],
+        ],
       }),
     });
     await t.runAsync(() async {
@@ -79,8 +86,16 @@ void main() {
       await settle();
       await wait(() => false, max: 6);
     } else {
-      await wait(() => find.textContaining('gần nhất trước').evaluate().isNotEmpty);
+      await wait(() => find.textContaining('Đã lưu (').evaluate().isNotEmpty);
+      if (sc != 'saved' && sc != 'pickmap') await wait(() => find.textContaining('gần nhất trước').evaluate().isNotEmpty);
       if (sc == 'list') await wait(() => find.text('chim bay').evaluate().isEmpty, max: 60);
+    }
+    if (sc == 'saved') {
+      await t.tap(find.textContaining('Đã lưu ('));
+      await settle();
+      await wait(() => find.text('chim bay').evaluate().isEmpty, max: 40);
+      await t.drag(find.byType(ListView).last, const Offset(0, -330));
+      await settle();
     }
     if (sc == 'map') {
       await t.tap(find.text('Bản đồ'));

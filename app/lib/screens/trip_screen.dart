@@ -9,7 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../fc_place.dart';
 import '../forecast.dart' show dayShort;
 import '../app_lock.dart';
-import '../nav.dart' show NavPrefs, navBusy;
+import '../nav.dart' show NavPrefs;
 import '../poi.dart';
 import '../settings.dart';
 import '../stay.dart';
@@ -30,6 +30,12 @@ const _big = TextStyle(fontSize: 17, fontWeight: FontWeight.w700);
 class TripScreen extends StatefulWidget {
   final FcPlace? here; // nơi đang xem dự báo
   const TripScreen({this.here, super.key});
+
+  /// Hỏi số km đường đi; bài thử thay bằng hàm giả
+  @visibleForTesting
+  static Future<List<double?>?> Function(LatLng, List<LatLng>) askRoads =
+      fetchRoadTable;
+
   @override
   State<TripScreen> createState() => _TripScreenState();
 }
@@ -61,7 +67,6 @@ class _TripScreenState extends State<TripScreen> {
   Future<void> _load() async {
     final p = _t?.place;
     if (p == null) return;
-    _RoadKmState._fails = 0;
     final id = ++_req; // đổi nơi giữa chừng: bỏ kết quả cũ
     setState(() {
       _busy = true;
@@ -76,6 +81,68 @@ class _TripScreenState extends State<TripScreen> {
       _all = r;
       _failed = r == null;
     });
+    _loadRoads();
+  }
+
+  // ---- Số km đường đi: hỏi một lần cho cả danh sách, có rồi mới xếp lại ----
+  static final _road = <String, double?>{}; // null = không có đường tới
+  bool _roadBusy = false, _roadAgain = false;
+  Timer? _roadRetry;
+
+  String _roadKey(LatLng c, Stay s) =>
+      '${c.latitude},${c.longitude}|${s.lat},${s.lng}';
+
+  double? _roadOf(Stay s) {
+    final p = _t?.place;
+    return p == null ? null : _road[_roadKey(LatLng(p.lat, p.lng), s)];
+  }
+
+  Future<void> _loadRoads([int tries = 0]) async {
+    _roadRetry?.cancel();
+    if (_roadBusy) {
+      _roadAgain = true; // đang hỏi dở: xong thì hỏi tiếp phần còn thiếu
+      return;
+    }
+    final t = _t, p = t?.place;
+    if (t == null || p == null) return;
+    final c = LatLng(p.lat, p.lng);
+    final need = <String, Stay>{
+      for (final (s, _) in nearest(_all ?? const [], c, radius: 5000))
+        _roadKey(c, s): s,
+      for (final s in t.saved) _roadKey(c, s): s,
+    }..removeWhere((k, _) => _road.containsKey(k));
+    if (need.isEmpty) return;
+    setState(() => _roadBusy = true);
+    final keys = need.keys.toList();
+    var ok = true;
+    for (var i = 0; i < keys.length && ok; i += roadBatch) {
+      final part = keys.skip(i).take(roadBatch).toList();
+      final r = await TripScreen.askRoads(c, [
+        for (final k in part) need[k]!.pos,
+      ]);
+      if (!mounted) return;
+      ok = r != null;
+      // chỗ gần được hỏi trước, có phần nào hiện phần đó
+      if (r != null) {
+        setState(() => _road.addAll(Map.fromIterables(part, r)));
+      }
+    }
+    setState(() => _roadBusy = false);
+    if (_roadAgain) {
+      _roadAgain = false;
+      _loadRoads();
+    } else if (!ok && tries < 3) {
+      _roadRetry = Timer(
+        const Duration(seconds: 5),
+        () => _loadRoads(tries + 1),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _roadRetry?.cancel();
+    super.dispose();
   }
 
   Future<void> _changePlace() async {
@@ -198,16 +265,20 @@ class _TripScreenState extends State<TripScreen> {
     ],
   );
 
-  /// Danh sách đang hiện: (chỗ ở, khoảng cách chim bay; null = nơi đã lưu)
+  /// Danh sách đang hiện: (chỗ ở, khoảng cách chim bay), gần trước theo số km hiện
   List<(Stay, double)> _list(Trip t) {
     final p = t.place;
     if (p == null) return const [];
     final c = LatLng(p.lat, p.lng);
     if (_onlySaved) {
-      return [for (final s in t.saved) (s, straight(c, s.pos))]
-        ..sort((a, b) => a.$2.compareTo(b.$2));
+      return byShownKm([
+        for (final s in t.saved) (s, straight(c, s.pos)),
+      ], _roadOf);
     }
-    return nearest(_all ?? const [], c, radius: t.radius, filter: t.filter);
+    return byShownKm(
+      nearest(_all ?? const [], c, radius: t.radius, filter: t.filter),
+      _roadOf,
+    );
   }
 
   Widget _status(Trip t, int n) {
@@ -370,14 +441,7 @@ class _TripScreenState extends State<TripScreen> {
                       child: Icon(Icons.star, color: kAccent, size: 20),
                     ),
                   const SizedBox(width: 8),
-                  RoadKm(
-                    LatLng(t.place!.lat, t.place!.lng),
-                    s.pos,
-                    d,
-                    key: ValueKey(
-                      '${t.place!.lat},${t.place!.lng},${s.lat},${s.lng}',
-                    ),
-                  ),
+                  RoadKm(_roadOf(s), d),
                   if (!onMap)
                     const Icon(Icons.chevron_right, color: Colors.white54),
                 ],
@@ -451,18 +515,22 @@ class _TripScreenState extends State<TripScreen> {
                       !_onlySaved,
                       () => setState(() => _onlySaved = false),
                     ),
-                    _chip(
-                      '★ Đã lưu (${t.saved.length})',
-                      _onlySaved,
-                      () => setState(() => _onlySaved = true),
-                    ),
+                    _chip('★ Đã lưu (${t.saved.length})', _onlySaved, () {
+                      setState(() => _onlySaved = true);
+                      _loadRoads();
+                    }),
                   ],
                 ),
               ),
             if (l.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: Text('${l.length} chỗ ở, gần nhất trước', style: _dim),
+                child: Text(
+                  _roadBusy
+                      ? '${l.length} chỗ ở, đang tính đường đi…'
+                      : '${l.length} chỗ ở, gần nhất trước',
+                  style: _dim,
+                ),
               ),
             _status(t, l.length),
           ],
@@ -1330,73 +1398,20 @@ class _BookBarState extends State<BookBar> {
 }
 
 /// Số km đường đi thật từ nơi đạp xe đến chỗ ở. Chưa có thì ghi rõ "chim bay".
-/// Chỉ hỏi cho dòng đang hiện, mỗi lúc một dòng, để không làm phiền máy chủ miễn phí.
-class RoadKm extends StatefulWidget {
-  final LatLng from, to;
+class RoadKm extends StatelessWidget {
+  final double? road;
   final double air;
-  const RoadKm(this.from, this.to, this.air, {super.key});
-  @override
-  State<RoadKm> createState() => _RoadKmState();
-}
-
-class _RoadKmState extends State<RoadKm> {
-  static final _cache = <String, double>{};
-  static Future<void> _queue = Future.value();
-  static int _fails = 0;
-  int _tries = 0;
-  Timer? _retry;
+  const RoadKm(this.road, this.air, {super.key});
 
   @override
-  void dispose() {
-    _retry?.cancel();
-    super.dispose();
-  }
-
-  String get _key => '${widget.from}|${widget.to}';
-
-  @override
-  void initState() {
-    super.initState();
-    if (!_cache.containsKey(_key)) _enqueue();
-  }
-
-  void _enqueue() => _queue = _queue.then((_) => _ask()).catchError((_) {});
-
-  Future<void> _ask() async {
-    // cuộn qua rồi, hoặc máy chủ hỏng nhiều lần liền (mất mạng): thôi
-    if (!mounted || _cache.containsKey(_key)) return;
-    if (_fails >= 8) return;
-    while (navBusy) {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      if (!mounted) return;
-    }
-    final key = _key;
-    final r = await fetchRoute(widget.from, widget.to);
-    if (r == null) {
-      _fails++;
-      // máy chủ bận: chờ một chút rồi xếp hàng hỏi lại
-      if (++_tries < 4) {
-        if (mounted) _retry = Timer(const Duration(seconds: 2), _enqueue);
-      }
-      return;
-    }
-    _fails = 0;
-    _cache[key] = r.meters;
-    if (mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final road = _cache[_key];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Text(kmText(road ?? widget.air), style: _big.copyWith(color: kAccent)),
-        Text(
-          road == null ? 'chim bay' : 'đường đi',
-          style: const TextStyle(fontSize: 12, color: Colors.white60),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      Text(kmText(road ?? air), style: _big.copyWith(color: kAccent)),
+      Text(
+        road == null ? 'chim bay' : 'đường đi',
+        style: const TextStyle(fontSize: 12, color: Colors.white60),
+      ),
+    ],
+  );
 }

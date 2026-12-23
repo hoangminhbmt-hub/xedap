@@ -74,7 +74,6 @@ Future<void> startNav(
   final nav = Navigator.of(context);
   final snack = ScaffoldMessenger.of(context);
   var stopped = false;
-  navBusy = true;
   showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -96,21 +95,17 @@ Future<void> startNav(
   ).then((_) => stopped = true);
   String? err;
   NavRoute? r;
-  try {
-    final (me, e) = await myPosition();
-    err = e;
-    if (me != null && !stopped) {
-      if (tooFar(v, const Distance()(me, dest))) {
-        err = 'Xa quá, hãy chọn ô tô hoặc xe máy.';
-      } else {
-        r = await fetchNav(v, me, dest);
-        if (r == null) {
-          err = 'Chưa tính được đường. Bạn thử lại, hoặc bấm Google Maps.';
-        }
+  final (me, e) = await myPosition();
+  err = e;
+  if (me != null && !stopped) {
+    if (tooFar(v, const Distance()(me, dest))) {
+      err = 'Xa quá, hãy chọn ô tô hoặc xe máy.';
+    } else {
+      r = await fetchNav(v, me, dest);
+      if (r == null) {
+        err = 'Chưa tính được đường. Bạn thử lại, hoặc bấm Google Maps.';
       }
     }
-  } finally {
-    navBusy = false;
   }
   if (stopped || !nav.mounted) return;
   nav.pop();
