@@ -276,10 +276,30 @@ Future<String?> townOf(LatLng c) async {
   );
   final f = (j?['features'] as List?) ?? const [];
   if (f.isEmpty) return null;
-  final a = spotArea(
+  if (c.latitude < 9 && c.longitude > 106) return 'Côn Đảo';
+  final a = townName(
     ((f.first as Map)['properties'] as Map).cast<String, dynamic>(),
   );
-  return a.isEmpty ? null : a.split(',').first.trim();
+  return a.isEmpty ? null : a;
+}
+
+/// Thành phố, thị xã cũ đã nhập vào thành phố lớn: trang đặt phòng vẫn gọi tên cũ
+const _oldTowns = {
+  'Vũng Tàu', 'Bà Rịa', 'Thủ Dầu Một', 'Dĩ An', 'Hội An', //
+  'Tam Kỳ', 'Sóc Trăng', 'Vị Thanh', 'Hải Dương', 'Chí Linh',
+};
+
+/// Tên thành phố mà trang đặt phòng hiểu: "Cần Thơ" chứ không phải quận "Ninh Kiều"
+String townName(Map<String, dynamic> p) {
+  String s(String k) => (p[k] as String? ?? '').trim();
+  if (_oldTowns.contains(s('district'))) return s('district');
+  if (s('city').isNotEmpty) return s('city').replaceFirst('Thành phố ', '');
+  final ward = s('county')
+      .split(' - ')
+      .last
+      .replaceFirst(RegExp('^(Phường|Xã|Thị trấn|Đặc khu) '), '');
+  if (ward.isNotEmpty) return ward;
+  return s('state').replaceFirst('Thành phố ', '');
 }
 
 // ---------------- Link đặt phòng ----------------
@@ -288,14 +308,48 @@ enum BookSite { agoda, google, booking, traveloka }
 
 /// Tên để tìm: "Khách sạn Sammy Đà Lạt" (tên quá trơ thì thêm chữ Khách sạn)
 String bookQuery(Stay s, String town) {
-  final n = unaccent(s.name).toLowerCase();
+  final name = s.name.replaceFirst(
+    RegExp(r'^ks[. ]+', caseSensitive: false),
+    'Khách sạn ',
+  );
+  final n = unaccent(name).toLowerCase();
   final clear = RegExp(
     'hotel|khach san|hostel|homestay|villa|resort|nha nghi|motel|house|apartment|can ho|inn',
   ).hasMatch(n);
   return [
     if (!clear) s.isHotel ? 'Khách sạn' : 'Nhà nghỉ',
-    s.name,
+    name,
     if (town.isNotEmpty && !n.contains(unaccent(town).toLowerCase())) town,
+  ].join(' ');
+}
+
+/// Booking.com báo 0 chỗ khi tên có chữ "Khách sạn", "Nhà nghỉ": gửi không dấu kiểu
+/// "International Hotel Can Tho"; nhà nghỉ thì chỉ gửi tên và thành phố.
+String bookingQuery(Stay s, String town) {
+  final all = unaccent(s.name);
+  final kind = RegExp(r'\bkhach san\b|^ks\b\.?', caseSensitive: false);
+  final bare = all
+      .replaceAll(kind, ' ')
+      .replaceAll(
+        RegExp(
+          r'\b(nha nghi|nha tro|nha hang|nha khach)\b',
+          caseSensitive: false,
+        ),
+        ' ',
+      )
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceFirst(RegExp(r'^[-–,. ]+'), '')
+      .trim();
+  final n = bare.toLowerCase();
+  final hotel =
+      (s.isHotel || kind.hasMatch(all)) &&
+      !RegExp('hotel|hostel|homestay|villa|resort|motel|house|apartment|inn\\b')
+          .hasMatch(n);
+  final t = unaccent(town);
+  return [
+    if (bare.isNotEmpty) bare,
+    if (hotel) 'Hotel',
+    if (t.isNotEmpty && !n.contains(t.toLowerCase())) t,
   ].join(' ');
 }
 
@@ -303,12 +357,14 @@ String isoDay(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 /// Đã thử 12/2026: Booking.com nhận tên + ngày + số người; Google nhận tên (chọn ngày ở trang đó);
-/// Agoda, Traveloka không nhận tên khách sạn từ ngoài -> tìm trang của khách sạn qua Google.
+/// Agoda, Traveloka không nhận tên khách sạn từ ngoài -> tìm trang của khách sạn qua Google,
+/// udm=14 = mục "Web": không có quảng cáo khách sạn khác chen lên đầu.
+/// Đừng gửi toạ độ sang Booking: chỗ hết phòng bị ẩn, chỗ bên cạnh đứng đầu, dễ đặt nhầm.
 Uri bookLink(BookSite site, Stay s, String town, Trip t) {
   final q = bookQuery(s, town);
   return switch (site) {
     BookSite.booking => Uri.https('www.booking.com', '/searchresults.vi.html', {
-      'ss': q,
+      'ss': bookingQuery(s, town),
       'checkin': isoDay(t.from),
       'checkout': isoDay(t.to),
       'group_adults': '${t.guests}',
@@ -322,10 +378,12 @@ Uri bookLink(BookSite site, Stay s, String town, Trip t) {
     BookSite.agoda => Uri.https('www.google.com', '/search', {
       'q': '$q site:agoda.com',
       'hl': 'vi',
+      'udm': '14',
     }),
     BookSite.traveloka => Uri.https('www.google.com', '/search', {
       'q': '$q site:traveloka.com',
       'hl': 'vi',
+      'udm': '14',
     }),
   };
 }

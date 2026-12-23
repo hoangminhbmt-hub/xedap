@@ -93,7 +93,7 @@ void main() {
     const s = Stay('Sammy', 'hotel', 11.9, 108.4);
     final t = Trip(from: DateTime(2026, 12, 30), nights: 3, guests: 3);
     final b = bookLink(BookSite.booking, s, 'Đà Lạt', t).queryParameters;
-    expect(b['ss'], 'Khách sạn Sammy Đà Lạt');
+    expect(b['ss'], 'Sammy Hotel Da Lat');
     expect((b['checkin'], b['checkout']), ('2026-12-30', '2027-01-02'));
     expect((b['group_adults'], b['no_rooms']), ('3', '2'));
     expect(bookLink(BookSite.agoda, s, 'Đà Lạt', t).queryParameters['q'],
@@ -156,6 +156,29 @@ void main() {
     await t.pumpAndSettle();
     expect(result, true);
     expect(AppSettings.i.fcPlace!.name, 'Sammy');
+  });
+
+  test('tên gửi sang Booking: không dấu, bỏ chữ Khách sạn / Nhà nghỉ', () {
+    String q(String n, String town, [String type = 'hotel']) => bookingQuery(Stay(n, type, 0, 0), town);
+    expect(q('Khách Sạn International', 'Cần Thơ'), 'International Hotel Can Tho');
+    expect(q('KS. Cát tường', 'Cần Thơ'), 'Cat tuong Hotel Can Tho');
+    expect(q('Nhà hàng - Khách sạn Cửu Long', 'Cần Thơ'), 'Cuu Long Hotel Can Tho');
+    expect(q('Sàigòn Cần Thơ Hotel', 'Cần Thơ'), 'Saigon Can Tho Hotel');
+    expect(q('Khách sạn Đà Lạt Xanh', 'Đà Lạt'), 'Da Lat Xanh Hotel');
+    expect(q('Nhà nghỉ Hoàng Quân', 'Đà Lạt', 'guest_house'), 'Hoang Quan Da Lat');
+    expect(q('Rosa Homestay', 'Đà Lạt', 'guest_house'), 'Rosa Homestay Da Lat');
+    expect(q('Khách sạn', 'Cần Thơ'), 'Hotel Can Tho');
+    expect(bookQuery(const Stay('KS. Cát tường', 'hotel', 0, 0), 'Cần Thơ'), 'Khách sạn Cát tường Cần Thơ');
+  });
+
+  test('tên thành phố: không lấy tên quận, giữ tên cũ quen thuộc', () {
+    expect(townName({'district': 'Ninh Kiều', 'city': 'Cần Thơ'}), 'Cần Thơ');
+    expect(townName({'district': 'Hội An', 'city': 'Đà Nẵng'}), 'Hội An');
+    expect(townName({'district': 'Vũng Tàu', 'city': 'Thành phố Hồ Chí Minh'}), 'Vũng Tàu');
+    expect(townName({'district': 'Bến Thành', 'city': 'Thành phố Hồ Chí Minh'}), 'Hồ Chí Minh');
+    expect(townName({'city': 'Đà Lạt', 'county': 'Phường Xuân Hương - Đà Lạt', 'state': 'Lâm Đồng'}), 'Đà Lạt');
+    expect(townName({'county': 'Phường Đông Gia Nghĩa', 'state': 'Lâm Đồng'}), 'Đông Gia Nghĩa');
+    expect(townName({'state': 'Đắk Lắk'}), 'Đắk Lắk');
   });
 
   test('đọc bảng số km: thiếu hoặc hỏng thì bỏ', () {
