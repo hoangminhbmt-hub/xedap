@@ -356,9 +356,17 @@ String bookingQuery(Stay s, String town) {
 String isoDay(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// Trang tìm kiếm DuckDuckGo tắt quảng cáo (k1=-1), vùng Việt Nam, chữ tiếng Việt
+Uri _noAds(String q) => Uri.https('duckduckgo.com', '/', {
+  'q': q,
+  'k1': '-1',
+  'kl': 'vn-vi',
+  'kad': 'vi_VN',
+});
+
 /// Đã thử 12/2026: Booking.com nhận tên + ngày + số người; Google nhận tên (chọn ngày ở trang đó);
-/// Agoda, Traveloka không nhận tên khách sạn từ ngoài -> tìm trang của khách sạn qua Google,
-/// udm=14 = mục "Web": không có quảng cáo khách sạn khác chen lên đầu.
+/// Agoda, Traveloka không nhận tên khách sạn từ ngoài -> tìm trang của khách sạn qua DuckDuckGo.
+/// Đừng dùng Google cho hai trang này: trên điện thoại luôn có quảng cáo khách sạn khác ở đầu (kể cả udm=14).
 /// Đừng gửi toạ độ sang Booking: chỗ hết phòng bị ẩn, chỗ bên cạnh đứng đầu, dễ đặt nhầm.
 Uri bookLink(BookSite site, Stay s, String town, Trip t) {
   final q = bookQuery(s, town);
@@ -375,16 +383,8 @@ Uri bookLink(BookSite site, Stay s, String town, Trip t) {
       'q': q,
       'hl': 'vi',
     }),
-    BookSite.agoda => Uri.https('www.google.com', '/search', {
-      'q': '$q site:agoda.com',
-      'hl': 'vi',
-      'udm': '14',
-    }),
-    BookSite.traveloka => Uri.https('www.google.com', '/search', {
-      'q': '$q site:traveloka.com',
-      'hl': 'vi',
-      'udm': '14',
-    }),
+    BookSite.agoda => _noAds('$q site:agoda.com'),
+    BookSite.traveloka => _noAds('$q site:traveloka.com'),
   };
 }
 

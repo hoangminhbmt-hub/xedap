@@ -100,6 +100,10 @@ void main() {
         'Khách sạn Sammy Đà Lạt site:agoda.com');
     expect(bookLink(BookSite.traveloka, s, 'Đà Lạt', t).queryParameters['q'],
         'Khách sạn Sammy Đà Lạt site:traveloka.com');
+    for (final x in [BookSite.agoda, BookSite.traveloka]) {
+      final u = bookLink(x, s, 'Đà Lạt', t);
+      expect((u.host, u.queryParameters['k1']), ('duckduckgo.com', '-1'), reason: 'không quảng cáo');
+    }
     expect(bookQuery(const Stay('Dalat Palace Hotel', 'hotel', 0, 0), 'Đà Lạt'), 'Dalat Palace Hotel Đà Lạt');
     expect(bookQuery(const Stay('Khách sạn Đà Lạt Xanh', 'hotel', 0, 0), 'Đà Lạt'), 'Khách sạn Đà Lạt Xanh');
   });
