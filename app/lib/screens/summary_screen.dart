@@ -6,6 +6,7 @@ import '../format.dart';
 import '../places.dart';
 import '../poi.dart';
 import '../guard.dart';
+import '../link.dart';
 import '../models.dart';
 import '../sharing.dart';
 import '../storage.dart';
@@ -313,7 +314,11 @@ class _SummaryScreenState extends State<SummaryScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Xóa chuyến đi này?'),
-        content: const Text('Chuyến đi sẽ bị xóa vĩnh viễn khỏi điện thoại.'),
+        content: Text(
+          Link.on
+              ? 'Chuyến đi sẽ bị xóa vĩnh viễn trên mọi máy.'
+              : 'Chuyến đi sẽ bị xóa vĩnh viễn khỏi điện thoại.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),

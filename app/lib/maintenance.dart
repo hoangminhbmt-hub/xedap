@@ -12,6 +12,7 @@ import 'zalo.dart';
 
 /// Một hạng mục bảo dưỡng: đếm số km đã đi kể từ lần reset (vừa thay / vừa làm xong).
 class MaintItem {
+  String uid; // không đổi khi sửa tên, để các máy nhận ra cùng một mục
   VehicleMode mode;
   String name;
   int everyKm; // đến hạn sau mỗi chừng này km
@@ -22,9 +23,11 @@ class MaintItem {
   bool soonSent; // đã báo "sắp đến hạn"
   double? dueSentKm; // lần báo "đến hạn" gần nhất ở mốc km nào
   MaintItem(this.mode, this.name, this.everyKm,
-      {this.km = 0, this.resetAt, this.lastRunKm, this.enabled = true, this.soonSent = false, this.dueSentKm});
+      {String? uid, this.km = 0, this.resetAt, this.lastRunKm, this.enabled = true, this.soonSent = false, this.dueSentKm})
+      : uid = uid ?? '${mode.index}|$name';
 
   Map<String, dynamic> toJson() => {
+        'u': uid,
         'm': mode.index,
         'n': name,
         'e': everyKm,
@@ -40,6 +43,7 @@ class MaintItem {
         VehicleMode.values[j['m'] as int],
         j['n'] as String,
         j['e'] as int,
+        uid: j['u'] as String?,
         km: (j['k'] as num).toDouble(),
         resetAt: j['t'] == null ? null : DateTime.fromMillisecondsSinceEpoch(j['t'] as int),
         lastRunKm: (j['p'] as num?)?.toDouble(),
@@ -120,6 +124,7 @@ class Maintenance extends ChangeNotifier {
   }
 
   static const _key = 'maint.v2';
+  bool broken = false; // đọc dữ liệu trên máy bị lỗi
 
   Future<void> load() async {
     try {
@@ -135,7 +140,9 @@ class Maintenance extends ChangeNotifier {
           for (final e in jsonDecode(raw) as List) MaintItem.fromJson(e as Map<String, dynamic>),
         ];
       }
-    } catch (_) {}
+    } catch (_) {
+      broken = true;
+    }
     notifyListeners();
   }
 
@@ -236,6 +243,8 @@ class Maintenance extends ChangeNotifier {
   }
 
   Future<void> add(MaintItem m) {
+    m.resetAt ??= DateTime.now(); // bắt đầu đếm từ lúc thêm
+    if (items.any((x) => x.uid == m.uid)) m.uid += '|${m.resetAt!.millisecondsSinceEpoch}';
     items.add(m);
     return _save();
   }

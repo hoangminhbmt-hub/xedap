@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -436,8 +437,15 @@ class Trip {
   static DateTime tomorrow(DateTime now) =>
       DateTime(now.year, now.month, now.day + 1);
 
-  static Future<Trip> load([DateTime? now]) async {
-    now ??= DateTime.now();
+  /// Bản đang dùng (màn Tìm chỗ ở và phần đồng bộ sửa chung một bản)
+  static Trip? live;
+  static bool broken = false; // đọc dữ liệu trên máy bị lỗi
+  static final changes = ValueNotifier(0);
+
+  static Future<Trip> load([DateTime? now]) async =>
+      live = await _read(now ?? DateTime.now());
+
+  static Future<Trip> _read(DateTime now) async {
     final p = await SharedPreferences.getInstance();
     try {
       final j = jsonDecode(p.getString('trip') ?? '{}') as Map<String, dynamic>;
@@ -468,11 +476,12 @@ class Trip {
                 ]
                 .where(
                   (b) =>
-                      !b.to.isBefore(DateTime(now!.year, now.month, now.day)),
+                      !b.to.isBefore(DateTime(now.year, now.month, now.day)),
                 )
                 .toList(),
       );
     } catch (_) {
+      broken = true;
       return Trip(from: tomorrow(now));
     }
   }
@@ -492,6 +501,7 @@ class Trip {
         'booked': [for (final b in booked) b.toJson()],
       }),
     );
+    changes.value++;
   }
 
   Booked? bookedAt(Stay s) => booked.where((b) => b.stay.same(s)).firstOrNull;

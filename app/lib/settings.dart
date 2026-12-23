@@ -65,6 +65,7 @@ class AppSettings extends ChangeNotifier {
   // Dự báo: nơi xem (null = vị trí điện thoại), các nơi đã lưu, chấm cho đạp xe hay đi bộ
   FcPlace? fcPlace;
   List<FcPlace> savedPlaces = [];
+  static bool placesBroken = false; // đọc danh sách bị lỗi
   Sport fcSport = Sport.bike;
   int get placeVoice =>
       mode == VehicleMode.moto ? placeVoiceMoto : placeVoiceBike;
@@ -263,6 +264,7 @@ class AppSettings extends ChangeNotifier {
           FcPlace.fromJson(x as Map<String, dynamic>),
       ];
     } catch (_) {
+      placesBroken = true;
       return [];
     }
   }

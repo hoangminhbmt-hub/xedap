@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'error_log.dart';
 import 'guard.dart';
+import 'link.dart';
 import 'storage.dart';
 import 'tracker.dart';
 import 'voice.dart';
@@ -22,6 +23,7 @@ Future<void> shutdownApp({bool sleepBike = false}) async {
     final ride = t.stop(speak: false);
     if (ride != null && ride.points.length >= 2) await RideStore.save(ride);
   }
+  final sent = Link.flush(); // gửi chuyến vừa đi trong lúc đọc xác nhận
   final g = Guard.i;
   try {
     if (sleepBike && g.linked) await g.sleepBike();
@@ -35,6 +37,8 @@ Future<void> shutdownApp({bool sleepBike = false}) async {
     force: true,
   );
   await Future.delayed(const Duration(milliseconds: 3800)); // chờ đọc xong
+  // mạng chậm thì chờ thêm chút; chưa kịp thì lần mở sau gửi tiếp
+  await sent.timeout(const Duration(seconds: 6), onTimeout: () {});
   ErrorLog.add('đang đóng app');
   try {
     await Guard.exitApp();

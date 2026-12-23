@@ -4,6 +4,7 @@ import 'lock_screen.dart' show LockSettings;
 import '../error_log.dart';
 import '../guard.dart';
 import '../heart.dart';
+import '../link.dart';
 import '../maintenance.dart';
 import '../models.dart';
 import '../settings.dart';
@@ -13,6 +14,7 @@ import '../tracker.dart';
 import '../voice.dart';
 import '../widgets.dart';
 import 'heart_screen.dart';
+import 'link_screen.dart';
 import 'maintenance_screen.dart';
 import 'plan_box.dart';
 import 'summary_screen.dart';
@@ -123,6 +125,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
           body: ListView(
             padding: const EdgeInsets.only(bottom: 32),
             children: [
+              if (Link.cloud.ready) ...[
+                _head('Dùng nhiều máy'),
+                // trạng thái nằm dưới tiêu đề: chữ to thì không bóp dòng
+                ValueListenableBuilder(
+                  valueListenable: Link.view,
+                  builder: (context, _, _) => ListTile(
+                    leading: const Icon(Icons.devices_outlined),
+                    title: const Text('Chuyến đi chung các máy'),
+                    subtitle: Text(
+                      linkState(),
+                      style: const TextStyle(color: kAccent),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const LinkScreen()),
+                    ),
+                  ),
+                ),
+              ],
               _head('Phương tiện'),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),

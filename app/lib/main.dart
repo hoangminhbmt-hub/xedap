@@ -7,6 +7,7 @@ import 'app_lock.dart';
 import 'error_log.dart';
 import 'forecast_reminder.dart';
 import 'guard.dart';
+import 'link.dart';
 import 'maintenance.dart';
 import 'power.dart';
 import 'screens/bike_alarm_screen.dart';
@@ -47,6 +48,7 @@ Future<void> main() async {
   // báo thức đạp xe mở app (màn khoá / bấm thông báo) -> màn báo thức
   final launch = await initAlarmHandling(_onNotification);
   initForecastReminder(); // hẹn nhắc + báo thức (không chờ)
+  Link.start(); // dùng nhiều máy (không chờ)
   runApp(const HanhTrinhApp());
   if (launch != null) {
     WidgetsBinding.instance.addPostFrameCallback(

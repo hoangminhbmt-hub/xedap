@@ -57,6 +57,12 @@ class _TripScreenState extends State<TripScreen> {
       setState(() => _t = t);
       _load();
     });
+    Trip.changes.addListener(_synced);
+  }
+
+  /// Máy khác vừa lưu / đặt chỗ ở
+  void _synced() {
+    if (mounted) setState(() {});
   }
 
   void _set(void Function(Trip t) f) {
@@ -141,6 +147,7 @@ class _TripScreenState extends State<TripScreen> {
 
   @override
   void dispose() {
+    Trip.changes.removeListener(_synced);
     _roadRetry?.cancel();
     super.dispose();
   }
