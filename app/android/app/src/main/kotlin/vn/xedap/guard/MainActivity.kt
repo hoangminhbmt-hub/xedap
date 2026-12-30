@@ -59,6 +59,7 @@ class MainActivity : FlutterFragmentActivity() {
         wakeForAlarm(intent)
         val messenger = engine.dartExecutor.binaryMessenger
         MethodChannel(messenger, "xedap/guard").setMethodCallHandler(::handle)
+        engine.platformViewsController.registry.registerViewFactory("xedap/learn", LearnFactory(this, messenger))
         EventChannel(messenger, "xedap/guard/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(args: Any?, sink: EventChannel.EventSink) {
                 events = sink

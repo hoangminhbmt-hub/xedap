@@ -1,0 +1,1 @@
+{"type":"module","private":true,"scripts":{"build":"bash build-web.sh"},"dependencies":{"@mapbox/vector-tile":"^2","esbuild":"^0.28","maplibre-gl":"^5","pbf":"^4","suncalc":"^2"}}

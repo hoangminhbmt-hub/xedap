@@ -18,6 +18,7 @@ import '../voice.dart';
 import '../widgets.dart';
 import 'forecast_screen.dart';
 import 'heart_screen.dart';
+import 'learn_screen.dart';
 import 'maintenance_screen.dart';
 import 'share_screen.dart';
 import 'summary_screen.dart';
@@ -672,6 +673,25 @@ class _RideScreenState extends State<RideScreen> {
               ),
             ],
           ),
+          if (s.mode == VehicleMode.bike) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: () => openLearn(context),
+              icon: const Icon(Icons.explore_outlined),
+              label: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Học đường trước (đạp thử)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  maxLines: 1,
+                  softWrap: false,
+                ),
+              ),
+            ),
+          ],
         ],
       );
     }
