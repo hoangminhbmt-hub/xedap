@@ -11,6 +11,7 @@ import 'link.dart';
 import 'maintenance.dart';
 import 'power.dart';
 import 'screens/bike_alarm_screen.dart';
+import 'screens/chore_ask.dart';
 import 'screens/crash_screen.dart';
 import 'screens/guard_screen.dart';
 import 'screens/maintenance_screen.dart';
@@ -182,6 +183,44 @@ class _HomeState extends State<Home> {
     // Cho phép thông báo (nhắc bảo dưỡng tự động) – Android 13 trở lên mới hỏi
     Guard.askPerms(['android.permission.POST_NOTIFICATIONS']);
     Tracker.i.crash.addListener(_onCrash);
+    Link.view.addListener(_askChores);
+    AppLock.i.addListener(_askChores);
+    _askChores();
+  }
+
+  @override
+  void dispose() {
+    Link.view.removeListener(_askChores);
+    AppLock.i.removeListener(_askChores);
+    super.dispose();
+  }
+
+  bool _asking = false;
+
+  /// Việc bảo dưỡng vừa bấm Xong bên Nhắc việc: hỏi đếm lại km, từng việc một.
+  /// Đang khóa, đang đạp hay đang xem màn khác thì chờ
+  void _askChores() {
+    if (_asking || Link.asking.isEmpty) return;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => _askAll())
+      ..ensureVisualUpdate(); // màn hình đang đứng yên thì không tự có khung mới
+  }
+
+  Future<void> _askAll() async {
+    if (_asking) return;
+    _asking = true;
+    try {
+      while (mounted &&
+          !AppLock.i.showing &&
+          !Tracker.i.active &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
+        final item = Link.asking.firstOrNull;
+        if (item == null) break;
+        await askChore(context, item);
+      }
+    } finally {
+      _asking = false;
+    }
   }
 
   bool _crashOpen = false;

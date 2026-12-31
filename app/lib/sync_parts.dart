@@ -13,7 +13,8 @@ import 'stay.dart';
 import 'storage.dart';
 import 'sync.dart';
 
-String _short(String s) =>
+/// Mã ngắn, cố định cho một chuỗi
+String shortId(String s) =>
     sha1.convert(utf8.encode(s)).toString().substring(0, 20);
 String _at(double lat, double lng) =>
     '${lat.toStringAsFixed(4)}|${lng.toStringAsFixed(4)}';
@@ -77,7 +78,7 @@ class RidePart extends Part {
 class PlacePart extends Part {
   List<FcPlace> get _l => AppSettings.i.savedPlaces;
   static String _id(FcPlace p) =>
-      'p:${_short('${p.name}|${_at(p.lat, p.lng)}')}';
+      'p:${shortId('${p.name}|${_at(p.lat, p.lng)}')}';
   bool _changed = false;
 
   @override
@@ -118,7 +119,7 @@ class PlacePart extends Part {
 
 /// Chỗ ở đã lưu (s:) và đã đặt (b:)
 class StayPart extends Part {
-  static String _key(Stay s) => _short('${s.name}|${_at(s.lat, s.lng)}');
+  static String _key(Stay s) => shortId('${s.name}|${_at(s.lat, s.lng)}');
   bool _changed = false;
   Future<Trip> get _t async => Trip.live ?? await Trip.load();
 
@@ -209,7 +210,7 @@ class MaintPart extends Part {
   }
 
   Maintenance get _m => Maintenance.i;
-  static String _id(MaintItem i) => 'm:${_short(i.uid)}';
+  static String _id(MaintItem i) => 'm:${shortId(i.uid)}';
   static int _ep(MaintItem i) => i.resetAt?.millisecondsSinceEpoch ?? 0;
   static double _r(double x) => (x * 1000).round() / 1000;
 

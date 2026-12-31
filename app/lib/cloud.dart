@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'chores.dart';
 import 'sync.dart';
 
 enum CloudFail {
@@ -37,7 +38,7 @@ class PhoneSafe implements Safe {
 
 /// Nói chuyện với Supabase. Địa chỉ và khóa công khai chèn lúc build bằng
 /// --dart-define-from-file=secrets.json
-class Cloud implements Remote {
+class Cloud implements Remote, ChoreRemote {
   static const _url = String.fromEnvironment('SB_URL');
   static const _anon = String.fromEnvironment('SB_ANON');
   bool get ready => url.isNotEmpty && anon.isNotEmpty;
@@ -184,11 +185,31 @@ class Cloud implements Remote {
 
   // ------------------------------------------------------------ dữ liệu
   @override
-  Future<List<NetRow>> pull(int after, int limit) async {
+  Future<List<NetRow>> pull(int after, int limit) =>
+      _pull('app=eq.hanhtrinh', after, limit);
+
+  @override
+  Future<void> push(List<NetRow> rows) => _push('hanhtrinh', rows);
+
+  /// Việc của xe nằm chung bảng với việc riêng của người dùng bên app Nhắc việc:
+  /// chỉ hỏi và chỉ gửi đúng các dòng của xe
+  @override
+  Future<List<NetRow>> pullChores(int after, int limit) =>
+      _pull('app=eq.nhacviec&id=like.${Chores.prefix}*', after, limit);
+
+  @override
+  Future<void> pushChores(List<NetRow> rows) {
+    if (rows.any((r) => !r.id.startsWith(Chores.prefix))) {
+      throw ArgumentError('chỉ được ghi việc của xe');
+    }
+    return _push('nhacviec', rows);
+  }
+
+  Future<List<NetRow>> _pull(String where, int after, int limit) async {
     final v = await _rest(
       'GET',
       '/rest/v1/app_sync?select=id,data,deleted,mtime,rev'
-          '&app=eq.hanhtrinh&rev=gt.$after&order=rev&limit=$limit',
+          '&$where&rev=gt.$after&order=rev&limit=$limit',
     );
     if (v is! List) throw const CloudError(CloudFail.net);
     return [
@@ -202,10 +223,9 @@ class Cloud implements Remote {
     ];
   }
 
-  @override
-  Future<void> push(List<NetRow> rows) =>
+  Future<void> _push(String app, List<NetRow> rows) =>
       _rest('POST', '/rest/v1/rpc/app_sync_push', {
-        'p_app': 'hanhtrinh',
+        'p_app': app,
         'p_rows': [
           for (final r in rows)
             {

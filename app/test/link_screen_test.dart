@@ -69,6 +69,10 @@ class _Fake extends Cloud {
 
   @override
   Future<void> push(List<NetRow> r) async => sent.addAll(r);
+  @override
+  Future<List<NetRow>> pullChores(int after, int limit) async => [];
+  @override
+  Future<void> pushChores(List<NetRow> r) async {}
 }
 
 Ride _ride(String id) => Ride.fromJson(

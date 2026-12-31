@@ -289,6 +289,7 @@ class _RideScreenState extends State<RideScreen> {
                         Positioned(
                           top: 12,
                           left: 12,
+                          right: 72, // chừa nút SOS
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -324,7 +325,7 @@ class _RideScreenState extends State<RideScreen> {
                                     ),
                                   ),
                                   child: _Badge(
-                                    '🔧 Đến hạn: ${Maintenance.i.dueItems(s.mode).first.name.toLowerCase()}'
+                                    '🔧 Đến hạn: ${shortName(Maintenance.i.dueItems(s.mode).first.name).toLowerCase()}'
                                     '${Maintenance.i.dueItems(s.mode).length > 1 ? ' +${Maintenance.i.dueItems(s.mode).length - 1}' : ''}',
                                   ),
                                 ),
@@ -799,7 +800,10 @@ class _Badge extends StatelessWidget {
       color: Colors.black.withValues(alpha: 0.75),
       borderRadius: BorderRadius.circular(20),
     ),
-    child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
+    ),
   );
 }
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'chores.dart';
 import 'cloud.dart';
 import 'error_log.dart';
 import 'maintenance.dart';
@@ -20,6 +21,7 @@ class Link with WidgetsBindingObserver {
   static final _me = Link._();
   static Cloud cloud = Cloud(); // bài kiểm thử thay bằng bản giả
   static Sync? _sync;
+  static Chores? _chores;
   static Timer? _soon, _tick;
   static bool _again = false, _here = true, _out = true;
   static Future<void>? _running;
@@ -30,6 +32,16 @@ class Link with WidgetsBindingObserver {
   static CloudFail? fail;
   static bool get on => cloud.signedIn;
   static int get waiting => _sync?.waiting ?? 0;
+
+  /// Việc của xe vừa bấm Xong bên Nhắc việc, chờ hỏi đếm lại km
+  static List<MaintItem> get asking => on ? _chores?.asking ?? [] : [];
+
+  static Future<void> notYet(MaintItem i) async {
+    await _chores?.notYet(i);
+    unawaited(now());
+  }
+
+  static void askLater(MaintItem i) => _chores?.later.add(Chores.idOf(i));
 
   /// Máy chủ hủy phiên (không phải người dùng tự đăng xuất)
   static bool get needLogin => !on && _sync?.uid != null && !_out;
@@ -50,6 +62,9 @@ class Link with WidgetsBindingObserver {
       await s.load(
         broken: Maintenance.i.broken || Trip.broken || AppSettings.placesBroken,
       );
+      final c = Chores();
+      await c.load();
+      _chores = c;
       _sync = s;
       await cloud.load();
     } catch (e, st) {
@@ -83,6 +98,7 @@ class Link with WidgetsBindingObserver {
       l.removeListener(_changed);
     }
     _sync = null;
+    _chores = null;
     last = null;
     fail = null;
   }
@@ -102,6 +118,7 @@ class Link with WidgetsBindingObserver {
       if (!Tracker.i.active) now();
     } else if (s == AppLifecycleState.paused) {
       _here = false;
+      _chores?.later.clear();
       if (_soon?.isActive ?? false) flush(); // gửi nốt trước khi rời app
     }
   }
@@ -170,9 +187,22 @@ class Link with WidgetsBindingObserver {
     do {
       _again = false;
       final uid = cloud.uid;
+      bool mine() => cloud.uid == uid;
       try {
-        await _sync!.run(cloud, mine: () => cloud.uid == uid);
-        if (cloud.uid != uid) return;
+        // hỏi việc của xe trước, xét sau khi km và RESET của các máy đã khớp
+        final chores = _chores!;
+        List<NetRow>? got;
+        CloudError? bad;
+        try {
+          got = await chores.pull(cloud, uid!);
+        } on CloudError catch (e) {
+          bad = e; // phần kia vẫn đồng bộ bình thường
+        }
+        await _sync!.run(cloud, mine: mine);
+        if (!mine()) return;
+        if (got != null) await chores.settle(cloud, got, mine: mine);
+        if (!mine()) return;
+        if (bad != null) throw bad;
         fail = null;
         last = DateTime.now();
       } on CloudError catch (e) {

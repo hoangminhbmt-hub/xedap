@@ -53,6 +53,12 @@ class MaintItem {
       );
 }
 
+/// "Tra dầu sên (xích)" -> "Tra dầu sên"
+String shortName(String name) {
+  final s = name.replaceAll(RegExp(r'\s*\([^)]*\)'), '').trim();
+  return s.isEmpty ? name.trim() : s;
+}
+
 /// Nhắc bảo dưỡng: mỗi chuyến ghi bằng app cộng km vào các hạng mục của đúng loại xe.
 class Maintenance extends ChangeNotifier {
   Maintenance._();
