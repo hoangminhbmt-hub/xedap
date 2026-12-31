@@ -153,6 +153,61 @@ void main() {
     expect(Heart.i.paired, isFalse);
   });
 
+  testWidgets('chưa ghi chuyến: tự nối, 1 phút không thấy thì thôi, rời app thì ngắt', (t) async {
+    SharedPreferences.setMockInitialValues({'hrAddr': 'AA', 'hrName': 'XOSS_X2'});
+    await AppSettings.i.load();
+    final m = t.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    m.setMockMethodCallHandler(const MethodChannel('xedap/heart/events'), (c) async => null);
+    m.setMockMethodCallHandler(const MethodChannel('xedap/heart'), (c) async {
+      calls.add(c.method);
+      return null;
+    });
+    final h = Heart.i;
+    h.front(true);
+    await t.pump();
+    expect(calls, ['connect']);
+
+    // tìm mãi không thấy: ngừng, chạm thì tìm lại
+    h.onEvent({'st': 'search'});
+    await t.pump(const Duration(seconds: 40));
+    h.onEvent({'st': 'search'}); // Android báo lại: không được tính giờ lại từ đầu
+    await t.pump(const Duration(seconds: 21));
+    expect(h.quit, isTrue);
+    expect(calls.last, 'disconnect');
+    h.retry();
+    await t.pump();
+    expect(h.quit, isFalse);
+    expect(calls.last, 'connect');
+
+    // nối được thì không bị ngắt
+    h.onEvent({'st': 'search'});
+    h.onEvent({'st': 'on'});
+    await t.pump(const Duration(minutes: 3));
+    expect(h.quit, isFalse);
+    expect(calls.last, 'connect');
+
+    // Bluetooth tắt thì chờ bật, không bỏ cuộc
+    h.onEvent({'st': 'btoff'});
+    await t.pump(const Duration(minutes: 3));
+    expect(h.quit, isFalse);
+
+    // đang ghi chuyến: tìm bao lâu cũng không bỏ, rời app vẫn giữ dây
+    h.ride(true);
+    h.onEvent({'st': 'search'});
+    await t.pump(const Duration(minutes: 5));
+    expect(h.quit, isFalse);
+    h.front(false);
+    await t.pump();
+    expect(calls.last, 'connect');
+
+    // hết chuyến, app không hiện: ngắt
+    h.ride(false);
+    await t.pump();
+    expect(calls.last, 'disconnect');
+    await h.forget();
+  });
+
   group('từng đoạn', () {
     /// Đi [sec] giây, 5 m mỗi giây (18 km/h)
     List<HrPoint> pts(int sec, int Function(int) bpm) => [

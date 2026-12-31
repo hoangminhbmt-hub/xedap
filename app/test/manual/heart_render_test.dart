@@ -10,23 +10,23 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hanh_trinh/heart.dart';
+import 'package:hanh_trinh/main.dart' show Home;
 import 'package:hanh_trinh/places.dart';
 import 'package:hanh_trinh/models.dart';
 import 'package:hanh_trinh/screens/heart_screen.dart';
-import 'package:hanh_trinh/screens/ride_screen.dart';
 import 'package:hanh_trinh/settings.dart';
 import 'package:hanh_trinh/sharing.dart';
 import 'package:hanh_trinh/tracker.dart';
 import 'package:hanh_trinh/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Dựng các màn nhịp tim ra PNG. OUT, SCREEN=setup|ride|walk|stages|sum, SCALE, BPM (0 = đang tìm), H
+/// Dựng các màn nhịp tim ra PNG. OUT, SCREEN=setup|idle|idlewalk|ride|walk|stages|sum, SCALE, BPM (0 = đang tìm), H
 void main() {
   testWidgets('dựng màn nhịp tim ra PNG (thủ công)', (t) async {
     final e = Platform.environment;
     final sc = e['SCREEN'] ?? 'ride', bpm = int.parse(e['BPM'] ?? '118');
     SharedPreferences.setMockInitialValues({
-      if (sc == 'walk') 'mode': VehicleMode.walk.index,
+      if (sc == 'walk' || sc == 'idlewalk') 'mode': VehicleMode.walk.index,
       'hrAddr': 'AA',
       'hrName': 'XOSS',
       'birthYear': 1966,
@@ -61,6 +61,9 @@ void main() {
       }
       tr.places.add(PlaceMark('Tân Lợi', 'Đắk Lắk', 0, 12.68, 108.04, DateTime.now(), 'Đường Lê Duẩn'));
     }
+    if (sc != 'setup') {
+      Tracker.i.place = const Place('Phùng Chí Kiên', 'Buôn Ma Thuột', 'Đắk Lắk');
+    }
     t.view.physicalSize = Size(320 * 3, double.parse(e['H'] ?? '693') * 3);
     t.view.devicePixelRatio = 3;
     // thanh trạng thái, thanh cử chỉ; màn Chạy còn thanh tab dưới 80 dp
@@ -88,13 +91,7 @@ void main() {
                   Padding(padding: const EdgeInsets.all(16), child: HeartStages(h.points, maxHr: h.maxHr)),
                 ],
               ])))),
-          _ => Scaffold(
-              body: const RideScreen(),
-              bottomNavigationBar: NavigationBar(destinations: const [
-                NavigationDestination(icon: Icon(Icons.directions_bike), label: 'Chạy'),
-                NavigationDestination(icon: Icon(Icons.history), label: 'Lịch sử'),
-              ]),
-            ),
+          _ => const Home(),
         },
       ),
     ));

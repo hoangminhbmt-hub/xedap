@@ -257,12 +257,9 @@ class Tracker extends ChangeNotifier {
   static int get _maxHr =>
       AppSettings.i.birthYear == 0 ? 0 : maxHrOf(AppSettings.i.birthYear);
 
-  /// Hiện dòng nhịp tim: đã có nhịp trong chuyến này, hoặc mới bắt đầu và còn đang tìm dây
+  /// Hiện dòng nhịp tim: đã chọn dây đeo thì luôn hiện, trước và trong chuyến (trừ xe máy)
   bool get showHeart =>
-      active &&
-      AppSettings.i.mode != VehicleMode.moto &&
-      Heart.i.paired &&
-      (hr.seen || Heart.i.bpm != null || elapsedSec < 90);
+      AppSettings.i.mode != VehicleMode.moto && Heart.i.paired;
 
   void _heartTick(DateTime now, AppSettings s) {
     if (s.mode == VehicleMode.moto) return;

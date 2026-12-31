@@ -233,7 +233,11 @@ class Heart extends ChangeNotifier {
   int? _bpm;
   Timer? _stale;
   StreamSubscription<dynamic>? _sub;
-  bool _ride = false, _screen = false;
+  bool _ride = false, _screen = false, _front = false, _quit = false;
+  Timer? _giveUp;
+
+  /// Chưa ghi chuyến mà tìm quá lâu không thấy dây: đã ngừng tìm, chờ chạm để tìm lại
+  bool get quit => _quit;
 
   /// Nhịp tim hiện tại; null khi dây chưa bắt được nhịp hoặc im quá 6 giây
   int? get bpm => _bpm;
@@ -249,6 +253,7 @@ class Heart extends ChangeNotifier {
     if (m['st'] case final String s) {
       state = s;
       if (s != 'on') _clear();
+      _watchSearch();
     }
     if (m['bat'] case final int b) battery = b.clamp(0, 100);
     if (m['hr'] case final List<int> b) {
@@ -276,19 +281,57 @@ class Heart extends ChangeNotifier {
     }
   }
 
-  /// Chỉ giữ kết nối khi đang ghi chuyến hoặc đang mở màn Cảm biến tim (đỡ tốn pin)
+  /// Giữ kết nối khi đang ghi chuyến, đang mở màn Cảm biến tim, hoặc app đang hiện
+  /// trên màn hình ở chế độ đi bộ / xe đạp. Rời app lúc chưa ghi chuyến thì ngắt (đỡ tốn pin).
   void ride(bool on) {
     _ride = on;
+    if (on) _quit = false;
     _sync();
   }
 
   void screen(bool on) {
     _screen = on;
+    if (on) _quit = false;
     _sync();
   }
 
+  void front(bool on) {
+    if (_front == on) return;
+    _front = on;
+    if (on) _quit = false;
+    _sync();
+  }
+
+  /// Chạm vào dòng nhịp tim sau khi đã ngừng tìm
+  void retry() {
+    _quit = false;
+    _sync();
+    notifyListeners();
+  }
+
+  /// Chưa ghi chuyến: tìm quá 1 phút không nối được thì thôi
+  void _watchSearch() {
+    final waiting =
+        _front &&
+        !_ride &&
+        !_screen &&
+        (state == 'search' || state == 'connecting');
+    if (!waiting) {
+      _giveUp?.cancel();
+      _giveUp = null;
+      return;
+    }
+    _giveUp ??= Timer(const Duration(seconds: 60), () {
+      _giveUp = null;
+      _quit = true;
+      _sync();
+      notifyListeners();
+    });
+  }
+
   Future<void> _sync() async {
-    if (paired && (_ride || _screen)) {
+    _watchSearch();
+    if (paired && (_ride || _screen || (_front && !_quit))) {
       _listen();
       final s = AppSettings.i;
       try {

@@ -38,10 +38,69 @@ class _RideScreenState extends State<RideScreen> {
     super.initState();
     t.addListener(_followMe);
     t.locateOnce();
+    final now = WidgetsBinding.instance.lifecycleState;
+    _shown =
+        now == null ||
+        now == AppLifecycleState.resumed ||
+        now == AppLifecycleState.inactive;
+    _life = AppLifecycleListener(
+      onShow: () => _heartFront(true),
+      onHide: () => _heartFront(false),
+    );
+    AppSettings.i.addListener(_heartFront);
+    _heartFront();
   }
+
+  late final AppLifecycleListener _life;
+  bool _shown = true;
+
+  /// App đang hiện, chế độ đi bộ / xe đạp: tự nối dây đeo tim, khỏi vào Cài đặt
+  void _heartFront([bool? shown]) {
+    _shown = shown ?? _shown;
+    Heart.i.front(_shown && AppSettings.i.mode != VehicleMode.moto);
+  }
+
+  Future<void> _tapHeart() async {
+    final h = Heart.i;
+    if (h.state == 'btoff') return Guard.i.enableBt();
+    if (h.state == 'perm') {
+      if (await Guard.i.askPermissions()) h.retry();
+      return;
+    }
+    if (h.quit) return h.retry();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            t.active ? const HeartStagesScreen() : const HeartScreen(),
+      ),
+    );
+  }
+
+  /// Dòng nhịp tim: tự vẽ lại theo dây đeo, không kéo cả bản đồ vẽ theo
+  Widget _heartBar(AppSettings s) => ListenableBuilder(
+    listenable: Heart.i,
+    builder: (_, _) {
+      final h = Heart.i;
+      return HeartBar(
+        bpm: h.bpm,
+        status: h.quit
+            ? 'Chạm để nối dây đeo'
+            : h.state == 'off'
+            ? 'Đang tìm dây đeo…'
+            : heartText(h),
+        limit: s.hrLimit,
+        maxHr: s.birthYear == 0 ? 0 : maxHrOf(s.birthYear),
+        onTap: _tapHeart,
+      );
+    },
+  );
 
   @override
   void dispose() {
+    _life.dispose();
+    AppSettings.i.removeListener(_heartFront);
+    Heart.i.front(false);
     t.removeListener(_followMe);
     super.dispose();
   }
@@ -163,180 +222,202 @@ class _RideScreenState extends State<RideScreen> {
           child: Column(
             children: [
               Expanded(
-                child: Stack(
-                  children: [
-                    FlutterMap(
-                      mapController: _map,
-                      options: MapOptions(
-                        initialCenter:
-                            t.current ?? const LatLng(10.7769, 106.7009),
-                        initialZoom: 15,
-                        onMapReady: () {
-                          _mapReady = true;
-                          _followMe();
-                        },
-                        onPositionChanged: (_, gesture) {
-                          if (gesture && _follow)
-                            setState(() => _follow = false);
-                        },
-                      ),
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    // chữ to + dòng nhịp tim: bản đồ thấp, địa chỉ gọn một dòng, chừa nút SOS
+                    final low = box.maxHeight < 170;
+                    // rất thấp: chỉ đủ một ô chữ – ưu tiên tạm dừng, pin, canh xe, bảo dưỡng; không có thì địa chỉ
+                    final tight = box.maxHeight < 125;
+                    final recording =
+                        t.state == TrackState.running && !t.autoPaused;
+                    final notes =
+                        (t.active && !recording) ||
+                        Guard.i.bikePower != null ||
+                        Guard.i.guard ||
+                        (!t.active &&
+                            !s.mode.isWalk &&
+                            Maintenance.i.dueItems(s.mode).isNotEmpty);
+                    return Stack(
                       children: [
-                        osmTiles(),
-                        if (route.length > 1)
-                          PolylineLayer(
-                            polylines: [
-                              Polyline(
-                                points: route,
-                                strokeWidth: 6,
-                                color: kAccent,
+                        FlutterMap(
+                          mapController: _map,
+                          options: MapOptions(
+                            initialCenter:
+                                t.current ?? const LatLng(10.7769, 106.7009),
+                            initialZoom: 15,
+                            onMapReady: () {
+                              _mapReady = true;
+                              _followMe();
+                            },
+                            onPositionChanged: (_, gesture) {
+                              if (gesture && _follow)
+                                setState(() => _follow = false);
+                            },
+                          ),
+                          children: [
+                            osmTiles(),
+                            if (route.length > 1)
+                              PolylineLayer(
+                                polylines: [
+                                  Polyline(
+                                    points: route,
+                                    strokeWidth: 6,
+                                    color: kAccent,
+                                  ),
+                                ],
                               ),
+                            if (_labels && route.length > 1)
+                              MapLabelLayer(
+                                _liveLabels(route),
+                                keepOut: const EdgeInsets.fromLTRB(0, 0, 0, 64),
+                              ),
+                            if (t.current != null)
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    point: t.current!,
+                                    width: 26,
+                                    height: 26,
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: kAccent,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.black,
+                                          width: 4,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            osmAttribution(),
+                          ],
+                        ),
+                        Positioned(
+                          top: 12,
+                          left: 12,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // chưa đi thì hàng nút bên dưới đã cho biết chế độ
+                              if (t.active ? !(tight && recording) : !low)
+                                _Badge(
+                                  t.active
+                                      ? (t.state == TrackState.paused
+                                            ? 'Đã tạm dừng'
+                                            : t.autoPaused
+                                            ? 'Tự tạm dừng'
+                                            : '● Đang ghi')
+                                      : s.mode.label,
+                                ),
+                              if (Guard.i.bikePower != null) ...[
+                                const SizedBox(height: 6),
+                                _Badge('🔋 ${Guard.i.bikePower}'),
+                              ],
+                              if (Guard.i.guard) ...[
+                                const SizedBox(height: 6),
+                                const _Badge('🔒 Đang canh xe'),
+                              ],
+                              if (!t.active &&
+                                  !s.mode.isWalk &&
+                                  Maintenance.i
+                                      .dueItems(s.mode)
+                                      .isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                GestureDetector(
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const MaintenanceScreen(),
+                                    ),
+                                  ),
+                                  child: _Badge(
+                                    '🔧 Đến hạn: ${Maintenance.i.dueItems(s.mode).first.name.toLowerCase()}'
+                                    '${Maintenance.i.dueItems(s.mode).length > 1 ? ' +${Maintenance.i.dueItems(s.mode).length - 1}' : ''}',
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
-                        if (_labels && route.length > 1)
-                          MapLabelLayer(
-                            _liveLabels(route),
-                            keepOut: const EdgeInsets.fromLTRB(0, 0, 0, 64),
-                          ),
-                        if (t.current != null)
-                          MarkerLayer(
-                            markers: [
-                              Marker(
-                                point: t.current!,
-                                width: 26,
-                                height: 26,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: kAccent,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.black,
-                                      width: 4,
-                                    ),
+                        ),
+                        if (t.place != null && !(tight && notes))
+                          Positioned(
+                            left: 12,
+                            right: low ? 72 : 12,
+                            top: tight ? 12 : null,
+                            bottom: tight ? null : 26,
+                            child: Align(
+                              alignment: Alignment.bottomLeft,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.8),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  '📍 ${t.place!.line}',
+                                  maxLines: low ? 1 : 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),
-                            ],
+                            ),
                           ),
-                        osmAttribution(),
-                      ],
-                    ),
-                    Positioned(
-                      top: 12,
-                      left: 12,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _Badge(
-                            t.active
-                                ? (t.state == TrackState.paused
-                                      ? 'Đã tạm dừng'
-                                      : t.autoPaused
-                                      ? 'Tự tạm dừng'
-                                      : '● Đang ghi')
-                                : s.mode.label,
-                          ),
-                          if (Guard.i.bikePower != null) ...[
-                            const SizedBox(height: 6),
-                            _Badge('🔋 ${Guard.i.bikePower}'),
-                          ],
-                          if (Guard.i.guard) ...[
-                            const SizedBox(height: 6),
-                            const _Badge('🔒 Đang canh xe'),
-                          ],
-                          if (!t.active &&
-                              !s.mode.isWalk &&
-                              Maintenance.i.dueItems(s.mode).isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            GestureDetector(
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const MaintenanceScreen(),
+                        Positioned(
+                          top: 12,
+                          right: 12,
+                          child: Column(
+                            children: [
+                              FloatingActionButton.small(
+                                heroTag: 'sos',
+                                backgroundColor: kDanger,
+                                foregroundColor: Colors.white,
+                                onPressed: _sosSheet,
+                                child: const Text(
+                                  'SOS',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ),
-                              child: _Badge(
-                                '🔧 Đến hạn: ${Maintenance.i.dueItems(s.mode).first.name.toLowerCase()}'
-                                '${Maintenance.i.dueItems(s.mode).length > 1 ? ' +${Maintenance.i.dueItems(s.mode).length - 1}' : ''}',
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (t.place != null)
-                      Positioned(
-                        left: 12,
-                        right: 12,
-                        bottom: 26,
-                        child: Align(
-                          alignment: Alignment.bottomLeft,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.8),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '📍 ${t.place!.line}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                              const SizedBox(height: 8),
+                              if (t.places.isNotEmpty && !tight) ...[
+                                FloatingActionButton.small(
+                                  heroTag: 'labels',
+                                  tooltip: _labels
+                                      ? 'Ẩn tên trên bản đồ'
+                                      : 'Hiện tên trên bản đồ',
+                                  backgroundColor: _labels ? kAccent : kPanel,
+                                  foregroundColor: _labels
+                                      ? Colors.black
+                                      : Colors.white,
+                                  onPressed: () =>
+                                      setState(() => _labels = !_labels),
+                                  child: const Icon(Icons.label_outline),
+                                ),
+                                const SizedBox(height: 8),
+                              ],
+                              if (!_follow)
+                                FloatingActionButton.small(
+                                  heroTag: 'me',
+                                  onPressed: () {
+                                    setState(() => _follow = true);
+                                    _followMe();
+                                  },
+                                  child: const Icon(Icons.my_location),
+                                ),
+                            ],
                           ),
                         ),
-                      ),
-                    Positioned(
-                      top: 12,
-                      right: 12,
-                      child: Column(
-                        children: [
-                          FloatingActionButton.small(
-                            heroTag: 'sos',
-                            backgroundColor: kDanger,
-                            foregroundColor: Colors.white,
-                            onPressed: _sosSheet,
-                            child: const Text(
-                              'SOS',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          if (t.places.isNotEmpty) ...[
-                            FloatingActionButton.small(
-                              heroTag: 'labels',
-                              tooltip: _labels
-                                  ? 'Ẩn tên trên bản đồ'
-                                  : 'Hiện tên trên bản đồ',
-                              backgroundColor: _labels ? kAccent : kPanel,
-                              foregroundColor: _labels
-                                  ? Colors.black
-                                  : Colors.white,
-                              onPressed: () =>
-                                  setState(() => _labels = !_labels),
-                              child: const Icon(Icons.label_outline),
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                          if (!_follow)
-                            FloatingActionButton.small(
-                              heroTag: 'me',
-                              onPressed: () {
-                                setState(() => _follow = true);
-                                _followMe();
-                              },
-                              child: const Icon(Icons.my_location),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
+                      ],
+                    );
+                  },
                 ),
               ),
               _panel(s),
@@ -422,22 +503,7 @@ class _RideScreenState extends State<RideScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          if (t.showHeart) ...[
-            HeartBar(
-              bpm: Heart.i.bpm,
-              status: heartText(Heart.i),
-              limit: s.hrLimit,
-              maxHr: s.birthYear == 0 ? 0 : maxHrOf(s.birthYear),
-              onTap: Heart.i.state == 'btoff'
-                  ? Guard.i.enableBt
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const HeartStagesScreen(),
-                      ),
-                    ),
-            ),
-            const SizedBox(height: 8),
-          ],
+          if (t.showHeart) ...[_heartBar(s), const SizedBox(height: 8)],
           if (t.active)
             Align(
               alignment: Alignment.centerLeft,
@@ -561,22 +627,7 @@ class _RideScreenState extends State<RideScreen> {
             ],
           ),
           SizedBox(height: t.showHeart ? 8 : 12),
-          if (t.showHeart) ...[
-            HeartBar(
-              bpm: Heart.i.bpm,
-              status: heartText(Heart.i),
-              limit: s.hrLimit,
-              maxHr: s.birthYear == 0 ? 0 : maxHrOf(s.birthYear),
-              onTap: Heart.i.state == 'btoff'
-                  ? Guard.i.enableBt
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const HeartStagesScreen(),
-                      ),
-                    ),
-            ),
-            const SizedBox(height: 8),
-          ],
+          if (t.showHeart) ...[_heartBar(s), const SizedBox(height: 8)],
           // 2 hàng × 3 ô, cao theo cỡ chữ (lưới cố định tỉ lệ làm chữ to đè lên nhau)
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -586,25 +637,28 @@ class _RideScreenState extends State<RideScreen> {
               Expanded(child: Stat('Tối đa', fmtNum(t.maxKmh), 'km/h')),
             ],
           ),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: Stat('Leo dốc', '${t.elevGain.round()}', 'm')),
-              Expanded(
-                child: s.mode == VehicleMode.bike
-                    ? Stat('Calo', '${t.kcal.round()}', 'kcal')
-                    : Stat('Tổng thời gian', fmtDur(t.elapsedSec)),
-              ),
-              Expanded(
-                child: Stat(
-                  'Giới hạn',
-                  s.speedAlert ? '${s.limit.round()}' : 'Tắt',
-                  s.speedAlert ? 'km/h' : '',
+          // chưa đi mà có dòng nhịp tim: ẩn hàng này (chưa có số liệu) để còn chỗ cho bản đồ và SOS
+          if (t.active || !t.showHeart) ...[
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Stat('Leo dốc', '${t.elevGain.round()}', 'm')),
+                Expanded(
+                  child: s.mode == VehicleMode.bike
+                      ? Stat('Calo', '${t.kcal.round()}', 'kcal')
+                      : Stat('Tổng thời gian', fmtDur(t.elapsedSec)),
                 ),
-              ),
-            ],
-          ),
+                Expanded(
+                  child: Stat(
+                    'Giới hạn',
+                    s.speedAlert ? '${s.limit.round()}' : 'Tắt',
+                    s.speedAlert ? 'km/h' : '',
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
           _controls(s),
         ],
