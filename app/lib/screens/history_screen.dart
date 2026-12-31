@@ -6,6 +6,7 @@ import '../places.dart';
 import '../storage.dart';
 import '../widgets.dart';
 import 'all_routes_screen.dart';
+import 'learn_screen.dart';
 import 'share_screen.dart';
 import 'summary_screen.dart';
 
@@ -53,53 +54,71 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
         ],
       ),
-      body: rides == null
-          ? const Center(child: CircularProgressIndicator())
-          : rides.isEmpty
-          ? const Center(
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Text(
-                  'Chưa có chuyến đi nào.\nBấm "Bắt đầu" ở tab Chạy để ghi chuyến đầu tiên.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white60),
-                ),
-              ),
-            )
-          : ListView(
-              children: [
-                _summary(rides),
-                for (final r in rides)
-                  ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: kPanel,
-                      child: Icon(modeIcon(r.mode), color: kAccent),
-                    ),
-                    title: Text(
-                      '${rideDist(r)} ${rideDistUnit(r)} • ${fmtDur(r.movingSec)}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      '${fmtDate(r.start)}\n'
-                      '${r.places.isEmpty ? '' : '${fromTo(r.places)} • '}'
-                      '${r.mode.isWalk ? 'Đi bộ · nhịp ${fmtPace(r.avgKmh)}/km' : 'TB ${fmtNum(r.avgKmh)} km/h'}',
-                    ),
-                    isThreeLine: true,
-                    trailing: IconButton(
-                      tooltip: 'Chia sẻ',
-                      icon: const Icon(Icons.ios_share, color: kAccent),
-                      onPressed: () => Navigator.of(
-                        context,
-                      ).push(MaterialPageRoute(builder: (_) => ShareScreen(r))),
-                    ),
-                    onTap: () => Navigator.of(
-                      context,
-                    ).push(MaterialPageRoute(builder: (_) => SummaryScreen(r))),
-                  ),
-              ],
+      body: Column(
+        children: [
+          ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: kPanel,
+              child: Icon(Icons.explore_outlined, color: kAccent),
             ),
+            title: const Text(
+              'Đạp thử',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: const Text('Không tính vào km thật'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openLearn(context, saved: true),
+          ),
+          const Divider(height: 1),
+          Expanded(child: _list(rides)),
+        ],
+      ),
     );
   }
+
+  Widget _list(List<Ride>? rides) => rides == null
+      ? const Center(child: CircularProgressIndicator())
+      : rides.isEmpty
+      ? const Center(
+          child: Padding(
+            padding: EdgeInsets.all(32),
+            child: Text(
+              'Chưa có chuyến đi nào.\nBấm "Bắt đầu" ở tab Chạy để ghi chuyến đầu tiên.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white60),
+            ),
+          ),
+        )
+      : ListView(
+          children: [
+            _summary(rides),
+            for (final r in rides)
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: kPanel,
+                  child: Icon(modeIcon(r.mode), color: kAccent),
+                ),
+                title: Text(
+                  '${rideDist(r)} ${rideDistUnit(r)} • ${fmtDur(r.movingSec)}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  '${fmtDate(r.start)}\n'
+                  '${r.places.isEmpty ? '' : '${fromTo(r.places)} • '}'
+                  '${r.mode.isWalk ? 'Đi bộ · nhịp ${fmtPace(r.avgKmh)}/km' : 'TB ${fmtNum(r.avgKmh)} km/h'}',
+                ),
+                isThreeLine: true,
+                trailing: IconButton(
+                  tooltip: 'Chia sẻ',
+                  icon: const Icon(Icons.ios_share, color: kAccent),
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => ShareScreen(r))),
+                ),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => SummaryScreen(r))),
+              ),
+          ],
+        );
 
   Widget _summary(List<Ride> rides) {
     final now = DateTime.now();

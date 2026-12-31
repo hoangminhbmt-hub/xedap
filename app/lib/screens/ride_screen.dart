@@ -19,6 +19,7 @@ import '../widgets.dart';
 import 'forecast_screen.dart';
 import 'heart_home_screen.dart';
 import 'heart_screen.dart' show HeartBar, heartText;
+import 'learn_screen.dart';
 import 'maintenance_screen.dart';
 import 'share_screen.dart';
 import 'summary_screen.dart';
@@ -620,14 +621,33 @@ class _RideScreenState extends State<RideScreen> {
           SizedBox(height: t.showHeart ? 8 : 12),
           if (t.showHeart) ...[_heartBar(s), const SizedBox(height: 8)],
           // 2 hàng × 3 ô, cao theo cỡ chữ (lưới cố định tỉ lệ làm chữ to đè lên nhau)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: Stat('Thời gian', fmtDur(t.movingSec))),
-              Expanded(child: Stat('Trung bình', fmtNum(t.avgKmh), 'km/h')),
-              Expanded(child: Stat('Tối đa', fmtNum(t.maxKmh), 'km/h')),
-            ],
-          ),
+          // chưa đạp thì hàng số này toàn 0: nhường chỗ cho nút Học đường trước
+          if (!t.active && s.mode == VehicleMode.bike)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: () => openLearn(context),
+              icon: const Icon(Icons.explore_outlined),
+              label: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Học đường trước (đạp thử)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  maxLines: 1,
+                  softWrap: false,
+                ),
+              ),
+            )
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Stat('Thời gian', fmtDur(t.movingSec))),
+                Expanded(child: Stat('Trung bình', fmtNum(t.avgKmh), 'km/h')),
+                Expanded(child: Stat('Tối đa', fmtNum(t.maxKmh), 'km/h')),
+              ],
+            ),
           // chưa đi mà có dòng nhịp tim: ẩn hàng này (chưa có số liệu) để còn chỗ cho bản đồ và SOS
           if (t.active || !t.showHeart) ...[
             const SizedBox(height: 8),

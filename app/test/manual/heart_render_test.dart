@@ -124,6 +124,10 @@ void main() {
       await t.pump();
       await t.pump(const Duration(seconds: 1));
     }
+    if (e['TAB'] != null) {
+      await t.tap(find.text(e['TAB']!)); // sang tab khác, vd Lịch sử
+      await t.pump(const Duration(milliseconds: 600));
+    }
     final down = double.parse(e['DOWN'] ?? '0'); // kéo trang xuống
     if (down > 0) {
       await t.drag(find.byType(ListView).first, Offset(0, -down));
