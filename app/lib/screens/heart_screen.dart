@@ -496,7 +496,134 @@ class _BirthDialogState extends State<_BirthDialog> {
   );
 }
 
-/// Khung nhịp tim trong Tổng kết: trung bình, cao nhất, biểu đồ, số phút từng mức
+/// Khung gọn ngay dưới bản đồ Tổng kết; bấm để xem biểu đồ và từng đoạn
+class HeartCard extends StatelessWidget {
+  final HrLog log;
+  final bool walk;
+  const HeartCard(this.log, {this.walk = false, super.key});
+
+  Widget _num(String label, int v) => Expanded(
+    flex: 4,
+    // số và chữ thu nhỏ riêng: chữ dài không làm hai số to nhỏ khác nhau
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            '$v',
+            style: TextStyle(
+              fontSize: 32,
+              height: 1.1,
+              fontWeight: FontWeight.w900,
+              color: log.maxHr <= 0 ? kAccent : HrZone.of(v, log.maxHr).color,
+            ),
+          ),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label, style: _dim),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    child: Material(
+      color: kPanel,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => HeartDetailScreen(log, walk: walk)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.favorite, color: kDanger, size: 20),
+                  SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Nhịp tim (nhịp/phút)',
+                      style: TextStyle(
+                        color: kAccent,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  _num('Trung bình', log.avg),
+                  const SizedBox(width: 8),
+                  _num('Cao nhất', log.peak),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    flex: 5,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        children: [
+                          Text(
+                            'Từng đoạn',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: kAccent,
+                            ),
+                          ),
+                          Icon(Icons.chevron_right, color: kAccent),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Nhịp tim của một chuyến: bảng từng đoạn, biểu đồ, số phút từng mức
+class HeartDetailScreen extends StatelessWidget {
+  final HrLog log;
+  final bool walk;
+  const HeartDetailScreen(this.log, {this.walk = false, super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const FittedBox(child: Text('Nhịp tim cả chuyến'))),
+    body: ListView(
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: kPanel,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: HeartStages(log.points, maxHr: log.maxHr, walk: walk),
+        ),
+        HeartSummary(log),
+      ],
+    ),
+  );
+}
+
+/// Khung nhịp tim: trung bình, cao nhất, biểu đồ, số phút từng mức
 class HeartSummary extends StatelessWidget {
   final HrLog log;
   const HeartSummary(this.log, {super.key});

@@ -6,6 +6,7 @@ import '../format.dart';
 import '../places.dart';
 import '../poi.dart';
 import '../guard.dart';
+import '../heart_map.dart';
 import '../link.dart';
 import '../models.dart';
 import '../sharing.dart';
@@ -13,7 +14,7 @@ import '../storage.dart';
 import '../widgets.dart';
 import '../segments.dart';
 import 'route_map_screen.dart';
-import 'heart_screen.dart' show HeartStages, HeartSummary;
+import 'heart_screen.dart' show HeartCard;
 import 'share_screen.dart';
 
 class SummaryScreen extends StatefulWidget {
@@ -29,6 +30,11 @@ class _SummaryScreenState extends State<SummaryScreen> {
   String? _geoProgress; // đang tra địa danh cho chuyến cũ
   bool _skipped = false; // đã bấm Bỏ qua
   final _map = MapController();
+
+  /// Đường đi tô màu theo nhịp tim; null khi chuyến không có dây đeo
+  late final HeartRoute? _heart = _r.heart == null
+      ? null
+      : HeartRoute(_r.latLngs, _r.heart!);
   int? _seg; // đi bộ: đoạn đang xem trên bản đồ
 
   /// Đi bộ: chạm một đoạn -> tô đậm trên bản đồ và đưa bản đồ tới đoạn đó (chạm lại để bỏ)
@@ -343,7 +349,12 @@ class _SummaryScreenState extends State<SummaryScreen> {
     final pts = r.latLngs;
     return Scaffold(
       appBar: AppBar(
-        title: Text(r.mode.isWalk ? 'Tổng kết đi bộ' : 'Tổng kết chuyến đi'),
+        // chữ to: thu nhỏ cho vừa, không cắt đuôi
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(r.mode.isWalk ? 'Tổng kết đi bộ' : 'Tổng kết chuyến đi'),
+        ),
         actions: [
           IconButton(
             tooltip: 'Xóa',
@@ -419,11 +430,14 @@ class _SummaryScreenState extends State<SummaryScreen> {
                       const ZoomTiles(),
                       PolylineLayer(
                         polylines: [
-                          Polyline(
-                            points: pts,
-                            strokeWidth: 5,
-                            color: Colors.deepOrange,
-                          ),
+                          if (_heart?.colored ?? false)
+                            ..._heart!.lines()
+                          else
+                            Polyline(
+                              points: pts,
+                              strokeWidth: 5,
+                              color: Colors.deepOrange,
+                            ),
                           if (_seg != null && r.mode.isWalk)
                             Polyline(
                               points: segmentPoints(
@@ -442,7 +456,10 @@ class _SummaryScreenState extends State<SummaryScreen> {
                         _mapLabels(r),
                         size: LabelSize.compact,
                         byZoom: true,
+                        // chừa nút Phóng to
+                        keepOut: const EdgeInsets.only(top: 48),
                       ),
+                      if (_heart != null) _heart.peakLayer(),
                       osmAttribution(),
                     ],
                   ),
@@ -460,6 +477,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                               '${r.mode.label} ${fmtDate(r.start)}',
                               pts,
                               _mapLabels(r),
+                              heart: _heart,
                             ),
                           ),
                         ),
@@ -486,6 +504,13 @@ class _SummaryScreenState extends State<SummaryScreen> {
                 ],
               ),
             ),
+          if (_heart?.colored ?? false)
+            Container(
+              color: kPanel,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: _heart!.legend(),
+            ),
+          if (r.heart != null) HeartCard(r.heart!, walk: r.mode.isWalk),
           if (_geoProgress != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
@@ -512,22 +537,6 @@ class _SummaryScreenState extends State<SummaryScreen> {
             ),
           if (r.mode.isWalk) _walkSegments(r),
           _route(r),
-          if (r.heart != null) ...[
-            HeartSummary(r.heart!),
-            Container(
-              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: kPanel,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: HeartStages(
-                r.heart!.points,
-                maxHr: r.heart!.maxHr,
-                walk: r.mode.isWalk,
-              ),
-            ),
-          ],
           if (r.weather != null)
             Container(
               width: double.infinity,
@@ -593,10 +602,14 @@ class _Quick extends StatelessWidget {
             child: Icon(icon, color: Colors.white),
           ),
           const SizedBox(height: 4),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12),
-            textAlign: TextAlign.center,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(fontSize: 12),
+            ),
           ),
         ],
       ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 
+import '../heart_map.dart';
 import '../places.dart';
 import '../widgets.dart';
 
@@ -11,7 +12,9 @@ class RouteMapScreen extends StatefulWidget {
   final String title;
   final List<LatLng> pts;
   final List<MapLabel> labels;
-  const RouteMapScreen(this.title, this.pts, this.labels, {super.key});
+  /// Có thì tô màu đường theo nhịp tim
+  final HeartRoute? heart;
+  const RouteMapScreen(this.title, this.pts, this.labels, {this.heart, super.key});
   @override
   State<RouteMapScreen> createState() => _RouteMapScreenState();
 }
@@ -22,6 +25,8 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
 
   CameraFit get _fit =>
       CameraFit.coordinates(coordinates: widget.pts, padding: const EdgeInsets.all(40), maxZoom: 17);
+
+  HeartRoute? get heart => widget.heart;
 
   void _zoom(double by) {
     final c = _map.camera;
@@ -53,10 +58,15 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
             children: [
               _labelsOn ? const ZoomTiles() : osmTiles(),
               PolylineLayer(polylines: [
-                Polyline(points: widget.pts, strokeWidth: 8, color: Colors.black45),
-                Polyline(points: widget.pts, strokeWidth: 5, color: const Color(0xFFFF6B00)),
+                if (heart?.colored ?? false)
+                  ...heart!.lines(width: 7)
+                else ...[
+                  Polyline(points: widget.pts, strokeWidth: 8, color: Colors.black45),
+                  Polyline(points: widget.pts, strokeWidth: 5, color: const Color(0xFFFF6B00)),
+                ],
               ]),
               if (_labelsOn) MapLabelLayer(widget.labels, byZoom: true),
+              if (heart != null) heart!.peakLayer(),
               if (_labelsOn) const _ZoomHint(),
               osmAttribution(),
             ],

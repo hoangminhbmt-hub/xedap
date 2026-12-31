@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hanh_trinh/heart.dart';
+import 'package:hanh_trinh/heart_map.dart';
 import 'package:hanh_trinh/models.dart';
 import 'package:hanh_trinh/screens/heart_screen.dart';
 import 'package:hanh_trinh/settings.dart';
@@ -206,6 +207,45 @@ void main() {
     await t.pump();
     expect(calls.last, 'disconnect');
     await h.forget();
+  });
+
+  group('tô màu bản đồ', () {
+    HrLog log(int Function(int i) bpm, {int maxHr = 160, int n = 361}) => HrLog([
+      for (var i = 0; i < n; i++) (t: i * 5, m: i * 20, bpm: bpm(i), hi: bpm(i)),
+    ], peak: 150, maxHr: maxHr);
+
+    void whole(List<HeartSpan> l, double total) {
+      expect(l.first.from, 0);
+      expect(l.last.to, closeTo(total, 0.01));
+      for (var i = 1; i < l.length; i++) {
+        expect(l[i].from, l[i - 1].to);
+        expect(l[i].zone, isNot(l[i - 1].zone));
+      }
+    }
+
+    test('ba mức nối liền nhau, phủ hết đường dù độ dài vẽ hơi lệch', () {
+      final l = heartSpans(log((i) => i < 120 ? 90 : i < 240 ? 112 : 140), 7300);
+      expect(l.map((s) => s.zone), HrZone.values);
+      whole(l, 7300);
+    });
+    test('nhịp nhấp nhô quanh ranh giới không làm đường vằn vện', () {
+      final l = heartSpans(log((i) => i.isEven ? 100 : 105), 7200);
+      expect(l.length, 1);
+    });
+    test('mất tín hiệu lâu thì xám, chớp nhoáng thì bỏ qua', () {
+      final l = heartSpans(log((i) => i >= 100 && i < 160 || i == 300 ? 0 : 112), 7200);
+      expect(l.map((s) => s.zone), [HrZone.medium, null, HrZone.medium]);
+      whole(l, 7200);
+    });
+    test('không có năm sinh / chuyến cũ không có quãng đường: không tô', () {
+      expect(heartSpans(log((_) => 112, maxHr: 0), 7200), isEmpty);
+      final old = HrLog([for (var i = 0; i < 9; i++) (t: i * 5, m: -1, bpm: 99, hi: 99)], peak: 99, maxHr: 160);
+      expect(heartSpans(old, 7200), isEmpty);
+      expect(heartPeakAt(old, 7200), isNull);
+    });
+    test('chỗ cao nhất nằm đúng quãng đường', () {
+      expect(heartPeakAt(log((i) => i == 180 ? 150 : 110), 7200), closeTo(3600, 0.01));
+    });
   });
 
   group('từng đoạn', () {

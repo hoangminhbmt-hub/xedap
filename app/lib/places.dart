@@ -192,7 +192,8 @@ class Geo {
 // ---------------- Nhãn địa danh trên ảnh ----------------
 
 /// seg: km một đoạn đường dài ("Y Jút · 3,6 km"), vẽ thành viên thuốc tối nằm trên đường đi
-enum LabelKind { start, mid, end, loop, poi, seg }
+/// heart: chỗ nhịp tim cao nhất (ảnh chia sẻ), chữ là số nhịp
+enum LabelKind { start, mid, end, loop, poi, seg, heart }
 
 class MapLabel {
   final LatLng pos;

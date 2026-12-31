@@ -255,10 +255,10 @@ List<MapLabel> shareLabels(Ride r) {
       MapLabel(pts.first, firstName(), LabelKind.start),
       MapLabel(pts.last, lastName(), LabelKind.end),
     ],
-    for (final s in longSegments(
-      segs,
-      walk: walk,
-    )..sort((a, b) => b.meters.compareTo(a.meters)))
+    // chép ra danh sách mới: chưa có tên đường thì longSegments trả danh sách hằng, không xếp được
+    for (final s in [
+      ...longSegments(segs, walk: walk),
+    ]..sort((a, b) => b.meters.compareTo(a.meters)))
       MapLabel(s.mid, segmentText(s, walk: walk), LabelKind.seg),
   ];
 }

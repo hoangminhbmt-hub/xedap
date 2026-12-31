@@ -6,11 +6,15 @@ import 'package:flutter_map/flutter_map.dart';
 
 import '../format.dart';
 import '../guard.dart';
+import '../heart.dart';
+import '../heart_map.dart';
 import '../models.dart';
 import '../places.dart';
 import '../poi.dart';
 import '../maplink.dart';
 import '../segments.dart';
+import '../settings.dart';
+import '../share_items.dart';
 import '../weather.dart';
 import '../sharing.dart';
 import '../storage.dart';
@@ -66,7 +70,11 @@ class _ShareScreenState extends State<ShareScreen> {
   Map<String, String> _installed = {}; // tên app -> gói đã cài
   bool _busy = false;
   late Ride _r = widget.ride;
-  bool _showPlaces = true;
+
+  /// Đường tô màu và chỗ nhịp cao nhất; null khi chuyến không có dây đeo
+  late final HeartRoute? _heart = _r.heart == null
+      ? null
+      : HeartRoute(_r.latLngs, _r.heart!);
   String? _geoProgress;
   String? _waitMsg; // đang chờ bản đồ tải
   TrackedTileProvider _tiles = TrackedTileProvider();
@@ -74,7 +82,23 @@ class _ShareScreenState extends State<ShareScreen> {
 
   // Ảnh nặng về dữ liệu: chỉ tên đường xuất phát / về đích và km các đoạn đường dài
   // (không ghi quán xá, trường, chùa… – những thứ đó xem trong app hoặc link bản đồ).
-  List<MapLabel> get _labels => _showPlaces ? shareLabels(_r) : const [];
+  List<MapLabel> get _labels {
+    final l = ShareItem.names.on ? shareLabels(_r) : const <MapLabel>[];
+    final h = ShareItem.heart.on ? _heart?.peakLabel : null;
+    if (h == null) return l;
+    // sau điểm đi / về, trước các nhãn km: chắc chắn có chỗ
+    bool seg(MapLabel x) => x.kind == LabelKind.seg;
+    return [...l.where((x) => !seg(x)), h, ...l.where(seg)];
+  }
+
+  /// Bảng ô tích. Nền không tối và ảnh nằm phía trên: tích là thấy ảnh đổi ngay.
+  void _pickItems() => showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: kPanel,
+    barrierColor: Colors.transparent,
+    isScrollControlled: true,
+    builder: (_) => _ItemSheet(_r),
+  );
 
   bool _skipped = false; // đã bấm Bỏ qua
 
@@ -217,7 +241,7 @@ class _ShareScreenState extends State<ShareScreen> {
     // 360 x 6 = 2160 px (khổ dọc 2160 x 3840): gửi "HD" trong Zalo để giữ độ nét
     return Sharing.capture(
       _key,
-      'hanh_trinh_${widget.ride.id}_${_size.name}_${_style.name}_${_labels.length}',
+      'hanh_trinh_${widget.ride.id}_${_size.name}_${_style.name}_${[for (final i in ShareItem.values) i.on ? 1 : 0].join()}',
       pixelRatio: 6,
     );
   }
@@ -280,7 +304,12 @@ class _ShareScreenState extends State<ShareScreen> {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: AppSettings.i,
+    builder: (context, _) => _page(context),
+  );
+
+  Widget _page(BuildContext context) {
     final t = widget.target;
     final apps = socialApps
         .where((a) => _installed.containsKey(a.name))
@@ -290,7 +319,11 @@ class _ShareScreenState extends State<ShareScreen> {
     // Mỗi lần dựng lại bản đồ (đổi khổ / kiểu) cần bộ theo dõi ô bản đồ mới:
     // TileLayer tự huỷ tile provider khi bị gỡ.
     // Khoá gồm cả bật/tắt nhãn: đổi nền (có chữ / không chữ) là dựng TileLayer mới
-    final mk = '${_size.name}-${_style.name}-${_labels.isNotEmpty}';
+    // và các mục làm thay đổi khung bản đồ (thời tiết, dòng nhịp tim)
+    final labels = _labels;
+    final mk =
+        '${_size.name}-${_style.name}-${labels.isNotEmpty}-${ShareItem.names.on}'
+        '-${ShareItem.weather.on}-${_hasHeartLine(_r)}';
     if (mk != _tilesFor) {
       _tilesFor = mk;
       _tiles = TrackedTileProvider();
@@ -345,10 +378,11 @@ class _ShareScreenState extends State<ShareScreen> {
                             width: 360,
                             height: h,
                             child: _style == CardStyle.dark
-                                ? _DarkCard(_r, _labels, story: story)
+                                ? _DarkCard(_r, labels, _heart, story: story)
                                 : _MapCard(
                                     _r,
-                                    _labels,
+                                    labels,
+                                    _heart,
                                     _tiles,
                                     story: story,
                                     key: ValueKey(mk),
@@ -482,27 +516,34 @@ class _ShareScreenState extends State<ShareScreen> {
                               setState(() => _style = v.first),
                         ),
                       ),
-                      SizedBox(
-                        width: 44,
-                        child:
-                            (_r.places.isNotEmpty ||
-                                (_r.pois ?? const []).isNotEmpty)
-                            ? IconButton(
-                                tooltip: _showPlaces
-                                    ? 'Ẩn địa danh trên ảnh'
-                                    : 'Hiện địa danh trên ảnh',
-                                onPressed: () =>
-                                    setState(() => _showPlaces = !_showPlaces),
-                                icon: Icon(
-                                  _showPlaces
-                                      ? Icons.label
-                                      : Icons.label_off_outlined,
-                                  color: _showPlaces ? kAccent : Colors.white38,
-                                ),
-                              )
-                            : null,
-                      ),
+                      const SizedBox(width: 8),
                     ],
+                  ),
+                ),
+              ),
+            ),
+            Offstage(
+              offstage: typing,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                    foregroundColor: kAccent,
+                    side: const BorderSide(color: kAccent),
+                  ),
+                  onPressed: _pickItems,
+                  icon: const Icon(Icons.check_box_outlined),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Chọn mục hiện trên ảnh',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -645,6 +686,8 @@ class _ShareScreenState extends State<ShareScreen> {
         'Nút ⬇ trên cùng: lưu ảnh vào máy. Nút đường đi: xuất GPX để nhập vào Strava, Garmin.\n\n'
         'Ảnh rất nét (2160 điểm ảnh): tên đường, địa điểm nhỏ – phóng ảnh lên để đọc. '
         'Gửi Zalo nhớ bấm "HD" để không bị giảm nét.\n\n'
+        'Nhịp tim chỉ nằm trên ảnh, không có trong link bản đồ và GPX. Không muốn hiện thì bấm '
+        '"Chọn mục hiện trên ảnh" rồi bỏ tích.\n\n'
         'Nút 🔗: gửi link bản đồ – người nhận mở trên trình duyệt, phóng to kéo như Google Maps. '
         'Ai có link đều xem được cả lộ trình, kể cả điểm xuất phát.',
       ),
@@ -737,11 +780,12 @@ class _Header extends StatelessWidget {
         ],
       ),
       const SizedBox(height: 2),
-      Text(
-        '${fmtDate(r.start)}–${endClock(r)}',
-        style: const TextStyle(color: Colors.white70, fontSize: 12),
-      ),
-      if (r.weather != null) ...[
+      if (ShareItem.date.on)
+        Text(
+          '${fmtDate(r.start)}–${endClock(r)}',
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
+        ),
+      if (r.weather != null && ShareItem.weather.on) ...[
         const SizedBox(height: 3),
         WeatherText(r, fontSize: 10.5),
       ],
@@ -755,6 +799,154 @@ class _Header extends StatelessWidget {
         ),
       ],
     ],
+  );
+}
+
+/// Các số liệu được tích để hiện: (dấu gọn, tên, giá trị, đơn vị)
+List<(String, String, String, String)> _facts(Ride r) => [
+  if (ShareItem.time.on) ('⏱', 'Thời gian', fmtDur(r.movingSec), ''),
+  if (ShareItem.speed.on)
+    if (r.mode.isWalk)
+      ('nhịp', 'Nhịp đi', fmtPace(r.avgKmh), '/km')
+    else ...[
+      ('TB', 'Trung bình', fmtNum(r.avgKmh), 'km/h'),
+      ('max', 'Tối đa', fmtNum(r.maxKmh), 'km/h'),
+    ],
+  if (r.mode.isWalk && ShareItem.steps.on)
+    ('👣', 'Số bước', '~${fmtThousands(stepsOf(r.distanceM))}', ''),
+  if (r.mode != VehicleMode.moto && ShareItem.kcal.on)
+    ('🔥', 'Calo', '${r.kcal.round()}', 'kcal'),
+  if (!r.mode.isWalk && ShareItem.climb.on)
+    ('⛰', 'Leo dốc', '${r.elevGain.round()}', 'm'),
+];
+
+bool _showsColor(Ride r) =>
+    ShareItem.heartColor.fits(r) && ShareItem.heartColor.on;
+bool _hasHeartLine(Ride r) =>
+    r.heart != null && (ShareItem.heart.on || _showsColor(r));
+
+/// Một dòng: nhịp trung bình, cao nhất và nghĩa từng màu trên đường đi
+class _HeartLine extends StatelessWidget {
+  final Ride r;
+  final double font;
+  const _HeartLine(this.r, {this.font = 14});
+
+  @override
+  Widget build(BuildContext context) {
+    final h = r.heart!;
+    final small = TextStyle(fontSize: font * 0.72, color: Colors.white70);
+    final big = TextStyle(
+      fontSize: font,
+      fontWeight: FontWeight.w800,
+      color: Colors.white,
+    );
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Row(
+        children: [
+          if (ShareItem.heart.on) ...[
+            Icon(Icons.favorite, color: kDanger, size: font * 1.1),
+            const SizedBox(width: 4),
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: 'TB ', style: small),
+                  TextSpan(text: '${h.avg}', style: big),
+                  TextSpan(text: '  cao nhất ', style: small),
+                  TextSpan(text: '${h.peak}', style: big),
+                  TextSpan(text: ' nhịp/phút', style: small),
+                ],
+              ),
+            ),
+            const SizedBox(width: 14),
+          ],
+          if (_showsColor(r))
+            for (final z in HrZone.values) ...[
+              Container(
+                width: font,
+                height: font * 0.36,
+                decoration: BoxDecoration(
+                  color: z.color,
+                  borderRadius: BorderRadius.circular(font),
+                ),
+              ),
+              const SizedBox(width: 3),
+              Text(z.label, style: small),
+              const SizedBox(width: 9),
+            ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Bảng ô tích: chọn mục hiện trên ảnh, hai cột, không phải cuộn
+class _ItemSheet extends StatelessWidget {
+  final Ride r;
+  const _ItemSheet(this.r);
+
+  Widget _tile(ShareItem x) => InkWell(
+    borderRadius: BorderRadius.circular(10),
+    onTap: () => x.set(!x.on),
+    child: SizedBox(
+      height: 46,
+      child: Row(
+        children: [
+          Checkbox(value: x.on, onChanged: (v) => x.set(v ?? true)),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(x.labelFor(r), style: const TextStyle(fontSize: 16)),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: AppSettings.i,
+    builder: (context, _) {
+      final l = [
+        for (final x in ShareItem.values)
+          if (x.fits(r)) x,
+      ];
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < l.length; i += 2)
+                Row(
+                  children: [
+                    Expanded(child: _tile(l[i])),
+                    Expanded(
+                      child: i + 1 < l.length
+                          ? _tile(l[i + 1])
+                          : const SizedBox(),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 6),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                ),
+                onPressed: () => Navigator.pop(context),
+                child: const Text(
+                  'Xong',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -794,19 +986,14 @@ class _Numbers extends StatelessWidget {
             spacing: 18,
             runSpacing: 8,
             children: [
-              Stat('Thời gian', fmtDur(r.movingSec)),
-              if (r.mode.isWalk) ...[
-                Stat('Nhịp đi', fmtPace(r.avgKmh), '/km'),
-                Stat('Số bước', '~${fmtThousands(stepsOf(r.distanceM))}'),
-              ] else ...[
-                Stat('Trung bình', fmtNum(r.avgKmh), 'km/h'),
-                Stat('Tối đa', fmtNum(r.maxKmh), 'km/h'),
-                Stat('Leo dốc', '${r.elevGain.round()}', 'm'),
-              ],
-              if (r.mode != VehicleMode.moto)
-                Stat('Calo', '${r.kcal.round()}', 'kcal'),
+              for (final (_, label, value, unit) in _facts(r))
+                Stat(label, value, unit),
             ],
           ),
+          if (_hasHeartLine(r)) ...[
+            const SizedBox(height: 10),
+            _HeartLine(r, font: 17),
+          ],
         ],
       );
     }
@@ -821,28 +1008,14 @@ class _Numbers extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: Row(
             children: [
-              _Mini('Thời gian', fmtDur(r.movingSec)),
-              const SizedBox(width: 16),
-              if (r.mode.isWalk) ...[
-                _Mini('Nhịp đi', fmtPace(r.avgKmh), '/km'),
+              for (final (_, label, value, unit) in _facts(r)) ...[
+                _Mini(label, value, unit),
                 const SizedBox(width: 16),
-                _Mini('Số bước', '~${fmtThousands(stepsOf(r.distanceM))}'),
-                const SizedBox(width: 16),
-                _Mini('Calo', '${r.kcal.round()}', 'kcal'),
-              ] else ...[
-                _Mini('Trung bình', fmtNum(r.avgKmh), 'km/h'),
-                const SizedBox(width: 16),
-                _Mini('Tối đa', fmtNum(r.maxKmh), 'km/h'),
-                const SizedBox(width: 16),
-                if (r.mode == VehicleMode.bike) ...[
-                  _Mini('Calo', '${r.kcal.round()}', 'kcal'),
-                  const SizedBox(width: 16),
-                ],
-                _Mini('Leo dốc', '${r.elevGain.round()}', 'm'),
               ],
             ],
           ),
         ),
+        if (_hasHeartLine(r)) ...[const SizedBox(height: 6), _HeartLine(r)],
       ],
     );
   }
@@ -899,7 +1072,7 @@ class _SlimHeader extends StatelessWidget {
           ),
           Expanded(
             child: Text(
-              '  ${fmtDate(r.start)}–${endClock(r)}',
+              ShareItem.date.on ? '  ${fmtDate(r.start)}–${endClock(r)}' : '',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.white, fontSize: 10),
@@ -918,7 +1091,7 @@ class _SlimHeader extends StatelessWidget {
             color: Colors.white,
           ),
         ),
-      if (r.weather != null) ...[
+      if (r.weather != null && ShareItem.weather.on) ...[
         const SizedBox(height: 2),
         WeatherText(r, fontSize: kWxFont),
       ],
@@ -1062,24 +1235,9 @@ class _SlimNumbers extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Row(
               children: [
-                item('⏱', fmtDur(r.movingSec)),
-                const SizedBox(width: 10),
-                if (r.mode.isWalk) ...[
-                  item('nhịp', fmtPace(r.avgKmh), '/km'),
+                for (final (icon, _, value, unit) in _facts(r)) ...[
+                  item(icon, value, icon == 'TB' ? '' : unit),
                   const SizedBox(width: 10),
-                  item('👣', '~${fmtThousands(stepsOf(r.distanceM))}'),
-                  const SizedBox(width: 10),
-                  item('🔥', '${r.kcal.round()}', 'kcal'),
-                ] else ...[
-                  item('TB', fmtNum(r.avgKmh)),
-                  const SizedBox(width: 10),
-                  item('max', fmtNum(r.maxKmh), 'km/h'),
-                  const SizedBox(width: 10),
-                  if (r.mode == VehicleMode.bike) ...[
-                    item('🔥', '${r.kcal.round()}', 'kcal'),
-                    const SizedBox(width: 10),
-                  ],
-                  item('⛰', '${r.elevGain.round()}', 'm'),
                 ],
               ],
             ),
@@ -1093,8 +1251,9 @@ class _SlimNumbers extends StatelessWidget {
 class _DarkCard extends StatelessWidget {
   final Ride r;
   final List<MapLabel> labels;
+  final HeartRoute? heart;
   final bool story;
-  const _DarkCard(this.r, this.labels, {required this.story});
+  const _DarkCard(this.r, this.labels, this.heart, {required this.story});
   @override
   Widget build(BuildContext context) => Container(
     padding: EdgeInsets.fromLTRB(18, 16, 18, story ? 18 : 14),
@@ -1108,10 +1267,15 @@ class _DarkCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Header(r, showRoute: story || labels.isEmpty),
+        _Header(r, showRoute: story || !ShareItem.names.on),
         Expanded(
           child: CustomPaint(
-            painter: RoutePainter(r.latLngs, labels),
+            painter: RoutePainter(
+              r.latLngs,
+              labels,
+              _showsColor(r) ? heart?.parts ?? const [] : const [],
+              ShareItem.arrows.on,
+            ),
             size: Size.infinite,
           ),
         ),
@@ -1124,11 +1288,13 @@ class _DarkCard extends StatelessWidget {
 class _MapCard extends StatelessWidget {
   final Ride r;
   final List<MapLabel> labels;
+  final HeartRoute? heart;
   final TrackedTileProvider tiles;
   final bool story;
   const _MapCard(
     this.r,
     this.labels,
+    this.heart,
     this.tiles, {
     required this.story,
     super.key,
@@ -1137,8 +1303,10 @@ class _MapCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final pts = r.latLngs;
     tiles.route = pts;
-    final showRoute = story || labels.isEmpty;
-    final wx = r.weather != null
+    final showRoute = story || !ShareItem.names.on;
+    // dải số liệu ở đáy cao thêm một dòng nhịp tim
+    final hl = _hasHeartLine(r) ? 20.0 : 0.0;
+    final wx = r.weather != null && ShareItem.weather.on
         ? kWxHeight
         : 0.0; // dải trên cao thêm cho 2 dòng thời tiết
     // Bản đồ dựng to gấp k lần rồi thu vào khung: mức phóng cao hơn, tên đường và địa điểm
@@ -1164,7 +1332,7 @@ class _MapCard extends StatelessWidget {
                           22,
                           (showRoute ? 64 : 46) + wx,
                           22,
-                          story ? 80 : 74,
+                          (story ? 80 : 74) + hl,
                         ) *
                         k,
                     maxZoom: 18,
@@ -1176,26 +1344,33 @@ class _MapCard extends StatelessWidget {
                 children: [
                   osmTiles(provider: tiles, panBuffer: 0),
                   PolylineLayer(
-                    polylines: [
-                      Polyline(
-                        points: pts,
-                        strokeWidth: 6 * k,
-                        color: Colors.black54,
-                      ),
-                      Polyline(
-                        points: pts,
-                        strokeWidth: 4 * k,
-                        color: const Color(0xFFFF6B00),
-                      ),
-                    ],
+                    polylines: _showsColor(r) && (heart?.colored ?? false)
+                        ? heart!.lines(width: 4.5 * k)
+                        : [
+                            Polyline(
+                              points: pts,
+                              strokeWidth: 6 * k,
+                              color: Colors.black54,
+                            ),
+                            Polyline(
+                              points: pts,
+                              strokeWidth: 4 * k,
+                              color: const Color(0xFFFF6B00),
+                            ),
+                          ],
                   ),
                   // mũi tên chiều đi (dưới nhãn)
-                  RouteArrowLayer(
-                    pts,
-                    meters: r.distanceM,
-                    size: 5.8 * k,
-                    avoid: [pts.first, pts.last, for (final l in labels) l.pos],
-                  ),
+                  if (ShareItem.arrows.on)
+                    RouteArrowLayer(
+                      pts,
+                      meters: r.distanceM,
+                      size: 5.8 * k,
+                      avoid: [
+                        pts.first,
+                        pts.last,
+                        for (final l in labels) l.pos,
+                      ],
+                    ),
                   MapLabelLayer(
                     labels,
                     size: LabelSize.hd,
@@ -1205,7 +1380,7 @@ class _MapCard extends StatelessWidget {
                           0,
                           (showRoute ? 50 : 32) + wx,
                           0,
-                          story ? 70 : 64,
+                          (story ? 70 : 64) + hl,
                         ) *
                         k,
                   ),
@@ -1252,12 +1427,26 @@ class _MapCard extends StatelessWidget {
           child: Container(
             color: const Color(0xE6101215),
             padding: EdgeInsets.fromLTRB(12, 8, 12, story ? 14 : 10),
-            child: _SlimNumbers(r),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hl > 0)
+                  SizedBox(
+                    height: hl,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: _HeartLine(r, font: 13),
+                    ),
+                  ),
+                _SlimNumbers(r),
+              ],
+            ),
           ),
         ),
         Positioned(
           right: 4,
-          bottom: story ? 66 : 60,
+          bottom: (story ? 66 : 60) + hl,
           child: Container(
             color: Colors.white70,
             padding: const EdgeInsets.symmetric(horizontal: 3),

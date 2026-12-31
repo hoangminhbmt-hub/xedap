@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hanh_trinh/heart.dart';
 import 'package:hanh_trinh/models.dart';
+import 'package:hanh_trinh/settings.dart';
 import 'package:hanh_trinh/poi.dart';
 import 'package:hanh_trinh/screens/share_screen.dart';
 import 'package:hanh_trinh/segments.dart';
@@ -41,7 +43,14 @@ void main() {
     ];
     final cum = cumulative([for (final p in pts) p.latLng]);
     double k(int i) => cum[i] / 1000;
+    final heart = HrLog([
+      for (var i = 0; i <= 530; i++)
+        (t: i * 5, m: i * 11390 ~/ 530, bpm: i < 130 ? 95 : i < 330 ? 112 : i < 440 ? 136 : 108, hi: i == 400 ? 141 : 112),
+    ], peak: 141, limit: 130, maxHr: 169);
+    // HIDE=heart,weather…: các mục bỏ tích; SHEET=1: mở bảng ô tích; W, H: cỡ màn hình
+    AppSettings.i.shareHide = (Platform.environment['HIDE'] ?? '').split(',');
     final ride = Ride(
+      heart: heart,
       id: 'demo', mode: VehicleMode.bike, start: t0, distanceM: 11390, maxKmh: 34, elevGain: 42,
       kcal: 266, movingSec: 2650, elapsedSec: 2700, points: pts, streetsTried: true,
       weather: const Weather(temp: 22, tempMin: 22, tempMax: 23, feels: 25, rain: 0, wind: 11,
@@ -60,10 +69,10 @@ void main() {
         Poi('Cà phê Trung Nguyên', '☕', 4, pts[50].lat, pts[50].lng, 50),
         Poi('Quán bún bò Huế', '🍜', 4, pts[100].lat, pts[100].lng, 100)],
     );
-    t.view.physicalSize = const Size(1080, 2400);
+    t.view.physicalSize = Size(double.parse(Platform.environment['W'] ?? '360') * 3, double.parse(Platform.environment['H'] ?? '800') * 3);
     t.view.devicePixelRatio = 3;
     t.platformDispatcher.textScaleFactorTestValue = double.parse(Platform.environment['SCALE'] ?? '1');
-    await t.pumpWidget(MaterialApp(theme: ThemeData.dark().copyWith(textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')), home: RepaintBoundary(key: const ValueKey('screen'), child: ShareScreen(ride, target: socialApps.firstWhere((a) => a.name == 'Zalo')))));
+    await t.pumpWidget(MaterialApp(theme: ThemeData.dark().copyWith(textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')), builder: (_, w) => RepaintBoundary(key: const ValueKey('screen'), child: w), home: ShareScreen(ride, target: socialApps.firstWhere((a) => a.name == 'Zalo'))));
     // STORY=1: khổ dọc; DARK=1: nền tối
     await t.pump();
     if (Platform.environment['STORY'] != null) await t.tap(find.text('Story'));
@@ -71,6 +80,11 @@ void main() {
     for (var k = 0; k < 12; k++) {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 700)));
       await t.pump(const Duration(milliseconds: 100));
+    }
+    if (Platform.environment['SHEET'] != null) {
+      await t.tap(find.text('Chọn mục hiện trên ảnh'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
     }
     final rb = t.renderObject<RenderRepaintBoundary>(
         find.descendant(of: find.byType(FittedBox), matching: find.byType(RepaintBoundary)).first);

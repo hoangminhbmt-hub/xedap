@@ -47,6 +47,8 @@ class AppSettings extends ChangeNotifier {
   bool hrLimitSet = false; // người dùng tự chỉnh mức báo
   bool hrWarn = true, hrSay = true;
   bool hrByKm = false; // bảng nhịp tim chia đoạn theo quãng đường
+  List<String> shareHide =
+      []; // mục không hiện trên ảnh chia sẻ (share_items.dart)
 
   // Đọc địa danh khi sang địa bàn mới: 0 tắt, 1 chỉ tỉnh/thành, 2 cả phường/xã
   int placeVoiceBike = 2, placeVoiceMoto = 1;
@@ -121,6 +123,7 @@ class AppSettings extends ChangeNotifier {
       hrWarn = p.getBool('hrWarn') ?? true;
       hrSay = p.getBool('hrSay') ?? true;
       hrByKm = p.getBool('hrByKm') ?? false;
+      shareHide = p.getStringList('shareHide') ?? [];
       placeVoiceBike = p.getInt('placeVoiceBike') ?? placeVoiceBike;
       placeVoiceMoto = p.getInt('placeVoiceMoto') ?? placeVoiceMoto;
       rideFrom = p.getInt('rideFrom') ?? rideFrom;
@@ -220,6 +223,7 @@ class AppSettings extends ChangeNotifier {
       p.setBool('hrWarn', hrWarn);
       p.setBool('hrSay', hrSay);
       p.setBool('hrByKm', hrByKm);
+      p.setStringList('shareHide', shareHide);
       p.setInt('placeVoiceBike', placeVoiceBike);
       p.setInt('placeVoiceMoto', placeVoiceMoto);
       p.setInt('rideFrom', rideFrom);

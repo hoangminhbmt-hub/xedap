@@ -14,13 +14,14 @@ import 'package:hanh_trinh/main.dart' show Home;
 import 'package:hanh_trinh/places.dart';
 import 'package:hanh_trinh/models.dart';
 import 'package:hanh_trinh/screens/heart_screen.dart';
+import 'package:hanh_trinh/screens/summary_screen.dart';
 import 'package:hanh_trinh/settings.dart';
 import 'package:hanh_trinh/sharing.dart';
 import 'package:hanh_trinh/tracker.dart';
 import 'package:hanh_trinh/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Dựng các màn nhịp tim ra PNG. OUT, SCREEN=setup|idle|idlewalk|ride|walk|stages|sum, SCALE, BPM (0 = đang tìm), H
+/// Dựng các màn nhịp tim ra PNG. OUT, SCREEN=setup|idle|idlewalk|ride|walk|stages|sum|detail, SCALE, BPM (0 = đang tìm), H
 void main() {
   testWidgets('dựng màn nhịp tim ra PNG (thủ công)', (t) async {
     final e = Platform.environment;
@@ -84,13 +85,8 @@ void main() {
         home: switch (sc) {
           'setup' => const HeartScreen(),
           'stages' => const HeartStagesScreen(),
-          'sum' => Scaffold(
-              body: SafeArea(child: SingleChildScrollView(child: Column(children: [
-                for (final h in [Sharing.demoRide().heart!]) ...[
-                  HeartSummary(h),
-                  Padding(padding: const EdgeInsets.all(16), child: HeartStages(h.points, maxHr: h.maxHr)),
-                ],
-              ])))),
+          'sum' => SummaryScreen(Sharing.demoRide(lat: 12.68, lng: 108.04)),
+          'detail' => HeartDetailScreen(Sharing.demoRide().heart!),
           _ => const Home(),
         },
       ),

@@ -386,7 +386,16 @@ class _ArrowPainter extends CustomPainter {
 class RoutePainter extends CustomPainter {
   final List<LatLng> pts;
   final List<MapLabel> labels;
-  RoutePainter(this.pts, [this.labels = const []]);
+
+  /// Từng khúc đường tô màu theo nhịp tim; rỗng thì một màu
+  final List<(List<LatLng>, Color)> parts;
+  final bool arrows;
+  RoutePainter(
+    this.pts, [
+    this.labels = const [],
+    this.parts = const [],
+    this.arrows = true,
+  ]);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -410,41 +419,57 @@ class RoutePainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = kAccent.withValues(alpha: 0.25)
+        ..color = (parts.isEmpty ? kAccent : Colors.white).withValues(
+          alpha: parts.isEmpty ? 0.25 : 0.12,
+        )
         ..style = PaintingStyle.stroke
         ..strokeWidth = 14
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
-    canvas.drawPath(
-      path,
+    void line(Path p, Color c) => canvas.drawPath(
+      p,
       Paint()
-        ..color = kAccent
+        ..color = c
         ..style = PaintingStyle.stroke
         ..strokeWidth = 5
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
+    if (parts.isEmpty) line(path, kAccent);
+    for (final (ll, c) in parts) {
+      line(
+        Path()..addPolygon([
+          for (final p in ll)
+            Offset(
+              ox + (p.longitude * cos(lat0) - minX) * scale,
+              oy + (-p.latitude - minY) * scale,
+            ),
+        ], false),
+        c,
+      );
+    }
     var meters = 0.0;
     for (var i = 1; i < pts.length; i++) {
       meters += const Distance().as(LengthUnit.Meter, pts[i - 1], pts[i]);
     }
     final proj = [for (var i = 0; i < pts.length; i++) at(i)];
-    paintArrows(
-      canvas,
-      proj,
-      arrowCount(meters),
-      5.8,
-      avoid: [
-        proj.first,
-        proj.last,
-        for (final l in labels)
-          Offset(
-            ox + (l.pos.longitude * cos(lat0) - minX) * scale,
-            oy + (-l.pos.latitude - minY) * scale,
-          ),
-      ],
-    );
+    if (arrows)
+      paintArrows(
+        canvas,
+        proj,
+        arrowCount(meters),
+        5.8,
+        avoid: [
+          proj.first,
+          proj.last,
+          for (final l in labels)
+            Offset(
+              ox + (l.pos.longitude * cos(lat0) - minX) * scale,
+              oy + (-l.pos.latitude - minY) * scale,
+            ),
+        ],
+      );
     canvas.drawCircle(at(0), 8, Paint()..color = kStart);
     canvas.drawCircle(at(pts.length - 1), 8, Paint()..color = kDanger);
 
@@ -472,7 +497,10 @@ class RoutePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(RoutePainter old) =>
-      old.pts != pts || old.labels != labels;
+      old.pts != pts ||
+      old.labels != labels ||
+      old.parts.length != parts.length ||
+      old.arrows != arrows;
 }
 
 /// Ảnh tổng kết để chia sẻ lên mạng xã hội.
@@ -564,7 +592,7 @@ String labelText(MapLabel l) => switch (l.kind) {
   LabelKind.end => l.text.isEmpty ? '🏁' : '🏁 ${l.text}',
   LabelKind.mid => l.text,
   LabelKind.loop => '● ${l.text} 🏁',
-  LabelKind.poi || LabelKind.seg => l.text,
+  LabelKind.poi || LabelKind.seg || LabelKind.heart => l.text,
 };
 
 Color labelColor(LabelKind k) => switch (k) {
@@ -573,6 +601,7 @@ Color labelColor(LabelKind k) => switch (k) {
   LabelKind.mid => const Color(0xD9000000),
   LabelKind.poi => const Color(0xE61A3A8F),
   LabelKind.seg => const Color(0xE6101215),
+  LabelKind.heart => const Color(0xF0D90429),
 };
 
 // Phông cố định để ảnh chia sẻ giống nhau trên mọi máy (máy đổi phông hệ thống cũng vậy)
@@ -634,6 +663,7 @@ String labelTextFor(MapLabel l, LabelSize s) => s.boxed
 Color dotColor(LabelKind k) => switch (k) {
   LabelKind.start || LabelKind.loop => const Color(0xFF2E7D32),
   LabelKind.end => const Color(0xFFC62828),
+  LabelKind.heart => const Color(0xFFD90429),
   _ => Colors.white,
 };
 
@@ -689,12 +719,12 @@ void paintLabels(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
     if (p.box.isEmpty) continue; // chỉ có chấm (không còn chỗ cho chữ)
     final (px, py) = padFor(p.label, size);
     final at = p.box.topLeft + Offset(px, py);
-    if (p.label.kind == LabelKind.seg) {
+    if (isPill(p.label.kind)) {
       final rr = RRect.fromRectAndRadius(
         p.box,
         Radius.circular(p.box.height / 2),
       );
-      canvas.drawRRect(rr, Paint()..color = labelColor(LabelKind.seg));
+      canvas.drawRRect(rr, Paint()..color = labelColor(p.label.kind));
       canvas.drawRRect(
         rr,
         Paint()
@@ -722,12 +752,33 @@ void paintLabels(Canvas canvas, List<PlacedLabel> placed, LabelSize size) {
 }
 
 /// Cỡ chữ nhãn: km đoạn to gấp đôi; tên đường xuất phát / về đích (ảnh chia sẻ) gấp rưỡi
-double fontFor(MapLabel l, LabelSize size) => l.kind == LabelKind.seg
+double fontFor(MapLabel l, LabelSize size) => isPill(l.kind)
     ? size.font * size.segScale
     : !size.boxed && l.kind != LabelKind.mid && l.kind != LabelKind.poi
     ? size.font *
           max(1.5, size.segScale) // ngang cỡ tên đường trong nhãn km
     : size.font;
+
+/// Nhãn dạng viên thuốc, nằm ngoài cung đường, có đường kẻ nối về chấm
+bool isPill(LabelKind k) => k == LabelKind.seg || k == LabelKind.heart;
+
+/// Chữ nhãn nhịp cao nhất: trái tim (biểu tượng của app, máy nào cũng giống nhau) và số
+TextSpan heartSpan(String text, LabelSize size) {
+  final f = size.font * size.segScale;
+  return TextSpan(
+    style: size.style.copyWith(fontSize: f, fontWeight: FontWeight.w900),
+    children: [
+      TextSpan(
+        text: String.fromCharCode(Icons.favorite.codePoint),
+        style: TextStyle(
+          fontFamily: Icons.favorite.fontFamily,
+          fontSize: f * 0.85,
+        ),
+      ),
+      TextSpan(text: ' $text'),
+    ],
+  );
+}
 
 /// Chữ nhãn km đoạn: tên đường trắng, số km cam đậm
 TextSpan segSpan(String text, LabelSize size) {
@@ -762,7 +813,7 @@ TextSpan segSpan(String text, LabelSize size) {
 }
 
 /// Lề trong của nhãn (ngang, dọc); viên thuốc km đoạn rộng rãi hơn
-(double, double) padFor(MapLabel l, LabelSize size) => l.kind == LabelKind.seg
+(double, double) padFor(MapLabel l, LabelSize size) => isPill(l.kind)
     ? (size.font * size.segScale * 0.5, size.font * size.segScale * 0.18)
     : (size.padX, size.padY);
 
@@ -827,7 +878,7 @@ List<PlacedLabel> placeLabels(
     final pt = project(l.pos);
     if (!area.contains(pt))
       continue; // ngoài khung: khỏi đo chữ (đỡ nặng khi kéo bản đồ)
-    final seg = l.kind == LabelKind.seg;
+    final seg = isPill(l.kind);
     // Km đoạn: chật quá thì thử bản gọn chỉ có số km ("2,2 km")
     final cut = full.lastIndexOf(' · ');
     final tries = [
@@ -935,7 +986,9 @@ bool _placeOne(
               LabelKind.loop,
             ].contains(l.kind));
     final tp = TextPainter(
-      text: seg
+      text: l.kind == LabelKind.heart
+          ? heartSpan(text, size)
+          : seg
           ? segSpan(text, size)
           : TextSpan(
               text: text,
