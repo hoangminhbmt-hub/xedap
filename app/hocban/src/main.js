@@ -186,14 +186,20 @@ async function savedList() {
 function openPlan(t) { const p = { ...t, ways: [deWay(t.way)], sel: 0, info: [t.info], saved: true }; result(p); const b = document.createElement('button'); b.className = 'btn red'; b.textContent = 'Xoá lộ trình này'; b.style.marginTop = '18px'; b.onclick = () => del(t, b); $('#sh').append(b); }
 async function del(t, b) { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Chạm lần nữa để xoá hẳn'; return; } await trips.del(t.id); savedList(); }
 function tripPage(t) {
-  const lls = t.pts.map(p => [p.o, p.a]), L = new Line(lls), prof = []; if (lls.length > 3) { const n = Math.min(300, lls.length - 1); for (let i = 0; i <= n; i++) { const s = L.len * i / n, q = L.at(s); prof.push({ s, e: t.pts[q.i].e }); } }
-  show(`<button class="sq" data-back style="position:absolute;left:12px;top:calc(12px + var(--st))" aria-label="Quay lại">‹</button><div class="card" style="top:46%;overflow-y:auto"><h1>${esc(t.name)}</h1><p class="sub">Chuyến đạp thử, ${day(new Date(t.start))}</p>${nums(rideNums(t))}${prof.length ? '<h2>Độ dốc</h2><div id="ch"></div>' : ''}<h2>Các đường đã đi</h2>${roadList(t)}
+  const lls = t.pts.map(p => [p.o, p.a]);
+  show(`<button class="sq" data-back style="position:absolute;left:12px;top:calc(12px + var(--st))" aria-label="Quay lại">‹</button><div class="card" style="top:46%;overflow-y:auto"><h1>${esc(t.name)}</h1><p class="sub">Chuyến đạp thử, ${day(new Date(t.start))}</p>${nums(rideNums(t))}${detail(t)}
   <div class="stack" style="margin-top:18px"><button class="btn" id="gpx">Gửi đường đi sang ứng dụng khác (GPX)</button><button class="btn red" id="del">Xoá chuyến này</button></div></div>`, savedList);
-  interact(true); drawTrip(lls); if (prof.length) chart($('#ch'), prof, 0, s => { const q = L.at(s); setSrc('dot', [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: toLL(q.x, q.y) } }]); });
+  interact(true); drawTrip(lls); slope(t, lls);
   on('#del', e => del(t, e.target)); on('#gpx', () => gpx(t));
 }
 const rideNums = t => [['Quãng đường', km(t.dist)], ['Thời gian', dur(t.elapsed)], ['Tiêu hao', Math.round(t.kcal) + ' calo'], ['Trung bình', vn(t.moving ? t.dist / t.moving * 3.6 : 0) + ' km/h'], ['Nhanh nhất', vn(t.max) + ' km/h'], ['Leo dốc', Math.round(t.elev) + ' m']];
 const roadList = t => { const m = new Map(); for (const r of t.roads) m.set(r.n, (m.get(r.n) || 0) + r.m); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([n, d]) => `<div class="li"><div>${esc(n || 'Đường chưa có tên')}</div><span>${d < 1000 ? Math.round(d) + ' m' : km(d)}</span></div>`).join(''); };
+/* Phần đầy đủ của một chuyến: độ dốc, các đường, hàng quán đã đi qua */
+const detail = t => `${t.pts.length > 3 ? '<h2>Độ dốc</h2><div id="ch"></div>' : ''}<h2>Các đường đã đi</h2>${roadList(t)}${(t.quan || []).length ? `<h2>Hàng quán đã đi qua</h2>${t.quan.map(q => `<div class="li"><div>${esc(q)}</div></div>`).join('')}` : ''}`;
+function slope(t, lls) {
+  if (lls.length < 4) return; const L = new Line(lls), prof = [], n = Math.min(300, lls.length - 1); for (let i = 0; i <= n; i++) { const s = L.len * i / n, q = L.at(s); prof.push({ s, e: t.pts[q.i].e }); }
+  chart($('#ch'), prof, 0, s => { const q = L.at(s); setSrc('dot', [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: toLL(q.x, q.y) } }]); });
+}
 function drawTrip(lls) { clearMap(); if (lls.length < 2) return; setSrc('track', [line(lls)]); const x = lls.map(c => c[0]), y = lls.map(c => c[1]); map.fitBounds([[Math.min(...x), Math.min(...y)], [Math.max(...x), Math.max(...y)]], { padding: { top: 80, left: 40, right: 40, bottom: innerHeight * .56 }, maxZoom: 16, pitch: 0, bearing: 0, duration: 500 }); }
 function gpx(t) {
   const x = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Hoc ban do dap xe" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(t.name)} (đạp thử)</name><trkseg>\n${t.pts.map(p => `<trkpt lat="${p.a}" lon="${p.o}"><ele>${p.e}</ele><time>${new Date(p.t).toISOString()}</time></trkpt>`).join('\n')}\n</trkseg></trk></gpx>`;
@@ -226,29 +232,36 @@ const rname = e => e.n || (e.foot ? 'Lối đi bộ' : e.c === 'track' || e.c ==
 const oname = o => o.lead ? 'Ra ' + o.n : rname(o.e);
 const LV = [1, 2, 5, 10, 20];
 function rideUI(r, onQuit) {
-  show(`<svg id="rider" viewBox="0 0 64 92"></svg><div class="rh"><div class="nm" id="nm"></div><div class="nx" id="nx"></div><div class="rs">${[['v', 'km/h'], ['d', 'km'], ['t', r.goal0 && r.goal0.k === 'min' ? '/' + r.goal0.v + ' phút' : 'giờ đạp'], ['c', r.goal0 && r.goal0.k === 'kcal' ? '/' + r.goal0.v + ' calo' : 'calo'], ['g', 'độ dốc']].map(([i, t]) => `<div><b id="s${i}">0</b><small>${t}</small></div>`).join('')}</div></div>
-  <div class="near" id="near" hidden></div><div class="side"><button id="mul">Nhanh<br>×1</button><button id="ut">Quay<br>đầu</button><button id="ov">Toàn<br>cảnh</button><button id="end">Kết<br>thúc</button></div>
-  <div class="rb"><div id="ban"></div><div class="op" id="op"></div><div class="ct"><button class="ro br" id="br">PHANH</button><div class="mid"><div class="gr"><button id="gm" aria-label="Giảm số">−</button><div><b id="gn"></b><small id="gc"></small></div><button id="gp" aria-label="Tăng số">+</button></div>${seg('ef', EFF.map(e => e.n), r.eff)}</div><button class="ro pe" id="pe">ĐẠP</button></div></div>`, () => finish(r, onQuit), 'riding');
-  ride = r; window.__r = r; interact(false); clearTimeout(tt); const my = token; let over = false, lastHud = 0, lastTrack = 0, bear = null, last = performance.now(), zo = 17.2;
+  show(`<svg id="rider" viewBox="0 0 64 92"></svg><div class="rh"><div class="nm" id="nm"></div><div class="nx" id="nx"></div><div class="rs">${[['v', 'km/h'], ['d', 'km'], ['t', r.goal0 && r.goal0.k === 'min' ? '/' + r.goal0.v + ' phút' : 'giờ đạp'], ['c', r.goal0 && r.goal0.k === 'kcal' ? '/' + r.goal0.v + ' calo' : 'calo'], ['g', 'độ dốc']].map(([i, t]) => `<div class="${t[0] === '/' ? 'gl' : ''}"><b id="s${i}">0</b><small>${t}</small></div>`).join('')}</div><button class="end" id="end">Kết thúc</button><div class="near" id="near" hidden></div></div>
+  <div class="rb"><div id="ban"></div><div class="op" id="op"></div><div class="xt"><div class="r3"><button id="mul">Nhanh ×1</button><button id="ut">Quay đầu</button><button id="ov">Toàn cảnh</button></div><div class="gr"><button id="gm" aria-label="Giảm số">−</button><div><b id="gn"></b><small id="gc"></small></div><button id="gp" aria-label="Tăng số">+</button></div>${seg('ef', EFF.map(e => e.n), r.eff)}</div><div class="ct"><button class="ro br" id="br">Phanh</button><button class="ro" id="xm">Thêm</button><button class="ro pe" id="pe">Đạp</button></div></div>`, () => finish(r, onQuit), 'riding');
+  ride = r; window.__r = r; r.quan = []; interact(false); clearTimeout(tt); const my = token; let over = false, lastHud = 0, lastTrack = 0, bear = null, last = performance.now(), zo = 17.2, lift = 0, pad = 0; // lift, pad: bảng dưới cao lên thì đưa người đạp lên theo cho khỏi bị che
   const press = (q, a, b) => { const e = $(q); e.onpointerdown = ev => { ev.preventDefault(); a(); }; if (b) e.onpointerup = e.onpointercancel = e.onpointerleave = b; };
-  const ped = v => { r.on = v; $('#pe').classList.toggle('on', v); $('#pe').innerHTML = v ? 'ĐANG<br>ĐẠP' : 'ĐẠP'; };
+  const ped = v => { r.on = v; $('#pe').classList.toggle('on', v); $('#pe').textContent = v ? 'Đang đạp' : 'Đạp'; };
+  /* Bình thường chỉ hiện tên đường, tốc độ, hướng rẽ; bấm Thêm mới hiện đủ số liệu và nút */
+  const more = v => { document.body.classList.toggle('mo', v); $('#xm').textContent = over ? 'Về xe' : v ? 'Gọn lại' : 'Thêm'; };
+  on('#xm', () => over ? view(false) : r.hold ? toast('Hãy chọn đường về hoặc đạp tiếp') : more(!document.body.classList.contains('mo')));
   press('#pe', () => { if (r.hold) toast('Hãy chọn đường về hoặc đạp tiếp'); else ped(!r.on); }); press('#br', () => r.brake = true, () => r.brake = false); segOn('ef', i => { r.eff = i; });
   const gear = d => { if (r.auto) { r.auto = false; toast('Đã chuyển sang tự bấm số. Chạm vào số để bật lại tự sang số.', 3000); } r.gear = clamp(r.gear + d, 0, 7); hud(); };
   on('#gm', () => gear(-1)); on('#gp', () => gear(1)); $('.gr div').onclick = () => { r.auto = !r.auto; toast(r.auto ? 'Tự sang số: bật' : 'Tự sang số: tắt'); hud(); };
-  on('#mul', () => { r.mult = LV[(LV.indexOf(r.mult) + 1) % LV.length]; r.jun = null; r.look(); $('#mul').innerHTML = 'Nhanh<br>×' + r.mult; }); on('#ut', () => { if (r.hold) return; r.uturn(); toast('Đã quay đầu xe'); });
-  on('#ov', () => { over = !over; interact(over); $('#ov').innerHTML = over ? 'Về<br>xe' : 'Toàn<br>cảnh'; $('#rider').style.display = over ? 'none' : ''; if (over) { const l = r.route ? r.route.ll : r.pts.map(p => [p.o, p.a]), x = l.map(c => c[0]), y = l.map(c => c[1]); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); map.fitBounds([[Math.min(...x), Math.min(...y)], [Math.max(...x), Math.max(...y)]], { padding: { top: 160, bottom: 220, left: 50, right: 70 }, maxZoom: 15.5, pitch: 0, bearing: 0, duration: 500 }); } else setSrc('dot', []); });
+  on('#mul', () => { r.mult = LV[(LV.indexOf(r.mult) + 1) % LV.length]; r.jun = null; r.look(); $('#mul').textContent = 'Nhanh ×' + r.mult; $('#sv').nextSibling.textContent = 'km/h' + (r.mult > 1 ? ' ×' + r.mult : ''); });
+  const uturn = () => { if (r.hold) return; r.uturn(); more(false); const e = $('#hd'); if (e) e.remove(); toast('Đã quay đầu xe'); }; on('#ut', uturn);
+  const view = v => { over = v; interact(over); more(false); $('#rider').style.display = over ? 'none' : ''; if (over) { const l = r.route ? r.route.ll : r.pts.map(p => [p.o, p.a]), x = l.map(c => c[0]), y = l.map(c => c[1]); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); map.fitBounds([[Math.min(...x), Math.min(...y)], [Math.max(...x), Math.max(...y)]], { padding: { top: 120, bottom: 150, left: 50, right: 50 }, maxZoom: 15.5, pitch: 0, bearing: 0, duration: 500 }); } else setSrc('dot', []); };
+  on('#ov', () => view(true));
   on('#end', () => finish(r, onQuit)); setSrc('track', []); setSrc('opts', []); setSrc('dot', []);
   function opts() {
     const j = r.jun, box = $('#op'); if (!box) return; if (!j || j.k !== 'n') { box.innerHTML = ''; setSrc('opts', []); return; }
-    box.innerHTML = j.l.map((o, i) => `<button class="${i === j.sel ? 'on' : ''}">${arrow(o.rel)}<div><b>${esc(oname(o))}</b><small>${word(o.rel)}${i === j.best ? ', theo lộ trình' : BIG[o.e.c] ? ', đường lớn đông xe' : o.e.unp ? ', đường đất' : ''}</small></div></button>`).join('');
+    box.innerHTML = j.l.map((o, i) => {
+      const n = oname(o), w = word(o.rel), g = i === j.best ? 'theo lộ trình' : BIG[o.e.c] ? 'đông xe' : o.e.unp ? 'đường đất' : '';
+      return `<button class="${i === j.sel ? 'on' : i === j.best ? 'be' : ''}" aria-label="${esc(w + ', ' + n + (g && ', ' + g))}">${arrow(o.rel)}<div><b class="c">${esc(Math.abs(o.rel) < .4 ? w : n)}</b><b class="d">${esc(n)}</b><small>${g}</small></div></button>`;
+    }).join('');
     box.querySelectorAll('button').forEach((b, i) => b.onpointerdown = () => { r.choose(i); opts(); });
     setSrc('opts', j.l.map((o, i) => { const c = [[net.x[j.node], net.y[j.node]]]; let L = 0; for (const e of o.path) c.push([net.x[e.to], net.y[e.to]]); let e = o.e; L = e.len; while (L < 45) { const l = net.exits(e, true); if (l.length !== 1) break; e = l[0]; L += e.len; c.push([net.x[e.to], net.y[e.to]]); } const f = line(c.map(q => toLL(...q))); f.properties.sel = i === j.sel; return f; }).sort((a, b) => a.properties.sel - b.properties.sel));
   }
   r.ev = (k, o) => {
     if (my !== token) return; if (k === 'junction') { opts(); if (o.l.some(q => q.rank >= 2) && r.mult <= 5) buzz(25); }
     if (k === 'jundone') { opts(); if (o && Math.abs(o.rel) > .4 && oname(o)) { toast(word(o.rel) + ' vào ' + oname(o), 1500); if (o.n && r.mult <= 5) say(word(o.rel) + ' vào ' + o.n); } }
-    if (k === 'dead') { ped(false); toast('Hết đường. Bấm Quay đầu để đi tiếp.', 3000); } if (k === 'load') toast('Đang tải bản đồ phía trước, cần có mạng', 1500);
-    if (k === 'off') { buzz(400); say('Bạn đã đi sai lộ trình'); $('#ban').innerHTML = '<div class="ban"><b>Bạn đã rời lộ trình</b><div class="two"><button class="btn" id="b1">Quay đầu</button><button class="btn" id="b2">Tìm đường từ đây</button></div></div>'; on('#b1', () => { r.uturn(); $('#ban').innerHTML = ''; }); on('#b2', reroute); }
+    if (k === 'dead' && (r.on || !$('#ban').firstChild)) { ped(false); more(false); if ($('#ban').firstChild) toast('Hết đường. Bấm Quay đầu để đi tiếp.', 3000); else { $('#ban').innerHTML = '<div class="ban" id="hd"><b>Hết đường</b><button class="btn" id="b0">Quay đầu</button></div>'; on('#b0', () => { uturn(); ped(true); }); } } if (k === 'load') toast('Đang tải bản đồ phía trước, cần có mạng', 1500);
+    if (k === 'off') { buzz(400); more(false); say('Bạn đã đi sai lộ trình'); $('#ban').innerHTML = '<div class="ban"><b>Bạn đã rời lộ trình</b><div class="two"><button class="btn" id="b1">Quay đầu</button><button class="btn" id="b2">Tìm đường từ đây</button></div></div>'; on('#b1', () => { r.uturn(); $('#ban').innerHTML = ''; }); on('#b2', reroute); }
     if (k === 'backon') { $('#ban').innerHTML = ''; toast('Đã trở lại lộ trình'); } if (k === 'turn') { buzz(200); toast('Đã tới điểm đến, bắt đầu lượt về', 3500); say('Đã tới điểm đến. Bắt đầu lượt về'); } if (k === 'end') { buzz(300); say(r.back ? 'Đã về tới chỗ xuất phát' : 'Đã hoàn thành lộ trình'); finish(r, onQuit); }
   };
   async function reroute() {
@@ -259,7 +272,7 @@ r.follow(new Line(n.line.ll), n); drawRoute({ ...(r.dp || r.plan), ways: [n], se
   }
   /* Đạt mức calo hoặc thời gian đã đặt: hỏi về đường cũ hay đường mới */
   function askBack() {
-    r.asked = true; r.hold = true; r.brake = false; ped(false); buzz(400); const g = r.goal0, w = g.k === 'kcal' ? `${g.v} calo` : `${g.v} phút`; say('Đã đạt ' + w + '. Bạn muốn về đường nào?');
+    r.asked = true; r.hold = true; r.brake = false; ped(false); more(false); buzz(400); const g = r.goal0, w = g.k === 'kcal' ? `${g.v} calo` : `${g.v} phút`; say('Đã đạt ' + w + '. Bạn muốn về đường nào?');
     const lls = r.oldWay().map(q => toLL(...q)), old = make(new Line(lls), lls.map(c => elev(...toWu(...c)) ?? r.ele ?? 0), []), ways = { cu: old, moi: null }, home0 = lls[lls.length - 1];
     const info = x => { const e = estimate(x.prof, { kg: r.kg, watt: EFF[r.eff].w }); return `${km(x.line.len)}, ${dur(e.t)}, ${Math.round(e.kcal)} calo`; };
     $('#op').hidden = true; $('#ban').innerHTML = `<div class="ban ok"><b>Đã đạt ${w}</b><p class="sub">Chọn đường về chỗ xuất phát:</p><div class="stack" style="margin-top:8px"><button class="btn bk" id="cu"><b>Về đường cũ</b><small>${info(old)}</small></button><button class="btn bk" id="moi" disabled><b>Về đường mới</b><small>Đang tìm…</small></button><button class="btn" id="tiep">Đạp tiếp, chưa về</button></div></div>`;
@@ -279,11 +292,12 @@ r.follow(new Line(n.line.ll), n); drawRoute({ ...(r.dp || r.plan), ways: [n], se
   function hud() {
     if (my === token && !r.asked && !r.back && !r.done && r.reached()) askBack();
     if (my !== token) return; const j = r.jun; $('#nm').textContent = rname(r.e);
-    $('#nx').textContent = r.walk ? 'Dốc quá sức, đang dắt xe' : !j ? (r.route ? 'Còn ' + km(Math.max(0, r.route.len - r.s)) + ' nữa là xong' : 'Đường còn dài phía trước') : j.k === 'load' ? 'Đang tải bản đồ phía trước' : j.k === 'dead' ? 'Đường cụt sau ' + Math.round(Math.max(0, j.dist)) + ' m' : (j.ring ? 'Vòng xoay' : j.l.length > 2 ? 'Ngã tư' : 'Ngã rẽ') + ' sau ' + Math.round(Math.max(0, j.dist)) + ' m, chọn hướng bên dưới';
-    $('#sv').textContent = Math.round(r.v * 3.6); $('#sd').textContent = vn(r.dist / 1000, 2); $('#st').textContent = clock(r.t); $('#sc').textContent = Math.round(r.kcal); $('#gn').textContent = 'Số ' + (r.gear + 1);
+    const heavy = r.on && !r.auto && ((r.gear > 0 && r.v < 1) || (r.cad && r.cad < 45 && r.gear > 0)); $('#nx').classList.toggle('w', !!(r.walk || heavy || (j && j.k !== 'n')));
+    $('#nx').textContent = r.walk ? 'Dốc quá sức, đang dắt xe' : heavy ? 'Nặng chân, bấm Thêm để giảm số' : !j ? (r.route ? 'Còn ' + km(Math.max(0, r.route.len - r.s)) + ' nữa là xong' : 'Đường còn dài phía trước') : j.k === 'load' ? 'Đang tải bản đồ phía trước' : j.k === 'dead' ? 'Đường cụt sau ' + Math.round(Math.max(0, j.dist)) + ' m' : (j.ring ? 'Vòng xoay' : j.l.length > 2 ? 'Ngã tư' : 'Ngã rẽ') + ' sau ' + Math.round(Math.max(0, j.dist)) + ' m, chọn hướng';
+    const top = $('.rh').offsetHeight; document.body.style.setProperty('--rh', top + 'px'); lift = clamp(2 * $('.rb').offsetHeight + 24 - innerHeight * .9, 0, Math.max(0, innerHeight * 1.1 - 2 * (top + 96))); $('#sv').textContent = Math.round(r.v * 3.6); $('#sd').textContent = vn(r.dist / 1000, 2); $('#st').textContent = clock(r.t); $('#sc').textContent = Math.round(r.kcal); $('#gn').textContent = 'Số ' + (r.gear + 1);
     const g = Math.round(r.g * 100); $('#sg').textContent = (g > 0 ? '+' : g < 0 ? '−' : '') + Math.abs(g) + ' %';
-    $('#gc').textContent = r.on && !r.auto && ((r.gear > 0 && r.v < 1) || (r.cad && r.cad < 45 && r.gear > 0)) ? 'Nặng chân, giảm số' : r.on && r.cad > 100 && r.gear < 7 ? 'Hụt chân, tăng số' : r.walk ? 'Đang dắt xe' : (r.auto ? 'Tự sang số' : 'Tự bấm số') + (r.cad ? ', ' + Math.round(r.cad) + ' vòng/phút' : '');
-    const p = r.pos(); let b = null, bd = 130 / mpu(p.y); for (const q of net.pois) { const dx = q.x - p.x; if (dx > bd || dx < -bd) continue; const d = Math.hypot(dx, q.y - p.y); if (d < bd) { bd = d; b = q; } } const ne = $('#near'); ne.hidden = !b; if (b) ne.textContent = { cafe: '☕ ', food: '🍜 ', bike: '🔧 ', water: '💧 ' }[b.k] + (b.n || KN[b.k].replace(/^\S+ /, '')) + ', cách ' + Math.round(bd * mpu(p.y)) + ' m';
+    $('#gc').textContent = heavy ? 'Nặng chân, giảm số' : r.on && r.cad > 100 && r.gear < 7 ? 'Hụt chân, tăng số' : r.walk ? 'Đang dắt xe' : (r.auto ? 'Tự sang số' : 'Tự bấm số') + (r.cad ? ', ' + Math.round(r.cad) + ' vòng/phút' : '');
+    const p = r.pos(); let b = null, bd = 130 / mpu(p.y); for (const q of net.pois) { const dx = q.x - p.x; if (dx > bd || dx < -bd) continue; const d = Math.hypot(dx, q.y - p.y); if (d < bd) { bd = d; b = q; } } const ne = $('#near'); ne.hidden = !b; if (b) { const m = Math.round(bd * mpu(p.y)), q = { cafe: '☕ ', food: '🍜 ', bike: '🔧 ', water: '💧 ' }[b.k] + (b.n || KN[b.k].replace(/^\S+ /, '')); ne.textContent = q + ', cách ' + m + ' m'; if (b.n && m < 60 && r.quan.length < 40 && !r.quan.includes(q)) r.quan.push(q); }
     if (r.wxOf) r.wx = r.wxOf(r) || r.wx;
   }
   let lt = '';
@@ -291,10 +305,10 @@ r.follow(new Line(n.line.ll), n); drawRoute({ ...(r.dp || r.plan), ways: [n], se
     if (my !== token) return; const dt = clamp((now - last) / 1000, 0, .1); last = now; if (!r.hold) r.tick(dt); if (my !== token) return; const p = r.view(clamp(12 + r.v * 2, 16, 34));
     const tx = Math.floor(p.x / 1024) + ',' + Math.floor(p.y / 1024); if (tx !== lt || (r.jun && r.jun.k === 'load')) { lt = tx; const f = 2500 + r.v * r.mult * 14; net.loadAround(p.x + Math.cos(p.h) * f * .5, p.y + Math.sin(p.h) * f * .5, f); net.loadAround(p.x, p.y); }
     const tb = p.h * 180 / Math.PI + 90; if (bear === null) bear = tb; bear += wrap((tb - bear) * Math.PI / 180) * 180 / Math.PI * Math.min(1, dt * (2.5 + r.mult * .5)); zo += ((r.mult >= 10 ? 15.9 : r.mult >= 5 ? 16.5 : 17.2) - zo) * Math.min(1, dt * 2);
-    const ll = toLL(p.x, p.y); if (!over) { map.jumpTo({ center: ll, bearing: bear, pitch: 62, zoom: zo, padding: { top: innerHeight * .1, bottom: 0, left: 0, right: 0 } }); const s = map.project(ll), e = $('#rider'); e.style.left = s.x + 'px'; e.style.top = s.y + 'px'; cyclist(e, r); } else if (now - lastHud > 180) setSrc('dot', [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: ll } }]);
+    const ll = toLL(p.x, p.y); pad += (lift - pad) * Math.min(1, dt * 6); if (!over) { map.jumpTo({ center: ll, bearing: bear, pitch: 62, zoom: zo, padding: { top: innerHeight * .1, bottom: pad, left: 0, right: 0 } }); const s = map.project(ll), e = $('#rider'); e.style.left = s.x + 'px'; e.style.top = s.y + 'px'; cyclist(e, r); } else if (now - lastHud > 180) setSrc('dot', [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: ll } }]);
     if (now - lastHud > 180) { lastHud = now; hud(); } if (now - lastTrack > 700 && r.pts.length > 1) { lastTrack = now; setSrc('track', [line([...r.pts.map(q => [q.o, q.a]), ll])]); } requestAnimationFrame(frame);
   }
-  opts(); hud(); requestAnimationFrame(frame); toast(r.route ? 'Bấm ĐẠP để bắt đầu theo lộ trình' : 'Bấm ĐẠP để bắt đầu', 2500);
+  opts(); hud(); requestAnimationFrame(frame); toast(r.route ? 'Bấm Đạp để bắt đầu theo lộ trình' : 'Bấm Đạp để bắt đầu', 2500);
 }
 function cyclist(e, r) {
   const a = r.crank, w = r.walk, y1 = 66 + (w ? 0 : Math.sin(a) * 7), y2 = 66 - (w ? 0 : Math.sin(a) * 7), sw = Math.sin(a) * 1.2;
@@ -302,12 +316,12 @@ function cyclist(e, r) {
 }
 /* ---------- Kết thúc ---------- */
 function finish(r, onQuit) {
-  if (r.dist < 30) { onQuit(); return; } r.record(true); const t = r.json(), lls = t.pts.map(p => [p.o, p.a]), top = [...new Set(t.roads.filter(x => x.n).sort((a, b) => b.m - a.m).map(x => x.n))]; t.name = r.plan ? `${r.plan.from.n} đến ${r.plan.to.n}` : top.length ? 'Khám phá ' + top.slice(0, 2).join(', ') : 'Khám phá ' + cfg.city[0];
+  if (r.dist < 30) { onQuit(); return; } r.record(true); const t = r.json(); t.quan = r.quan; const lls = t.pts.map(p => [p.o, p.a]), top = [...new Set(t.roads.filter(x => x.n).sort((a, b) => b.m - a.m).map(x => x.n))]; t.name = r.plan ? `${r.plan.from.n} đến ${r.plan.to.n}` : top.length ? 'Khám phá ' + top.slice(0, 2).join(', ') : 'Khám phá ' + cfg.city[0];
   let ok = false; const quit = () => { if (!ok) { const b = $('[data-back]'); if (!b.dataset.ok) { b.dataset.ok = 1; toast('Chuyến này chưa lưu. Bấm lần nữa để bỏ.', 3000); return; } } onQuit(); };
-  show(`<button class="sq" data-back style="position:absolute;left:12px;top:calc(12px + var(--st))" aria-label="Quay lại">‹</button><div class="card" style="top:46%;overflow-y:auto"><h1>${r.done ? (r.back ? 'Đã về tới chỗ xuất phát' : 'Đã đi hết lộ trình') : 'Xong chuyến đạp thử'}</h1><p class="sub">${esc(t.name)}</p>${nums(rideNums(t))}<div class="stack"><button class="btn go" id="save">Lưu chuyến và bản đồ về điện thoại</button><button class="btn" id="hm">Về màn hình chính</button></div><h2>Các đường đã đi</h2>${roadList(t)}</div>`, quit);
-  interact(true); drawTrip(lls); on('#hm', () => { if (ok) home(); else { const b = $('#hm'); if (b.dataset.ok) home(); else { b.dataset.ok = 1; b.textContent = 'Chưa lưu. Chạm lần nữa để bỏ chuyến này'; } } });
+  show(`<button class="sq" data-back style="position:absolute;left:12px;top:calc(12px + var(--st))" aria-label="Quay lại">‹</button><div class="card" style="top:46%;overflow-y:auto"><h1>${r.done ? (r.back ? 'Đã về tới chỗ xuất phát' : 'Đã đi hết lộ trình') : 'Xong chuyến đạp thử'}</h1><p class="sub">${esc(t.name)}</p>${nums(rideNums(t))}<div class="stack"><button class="btn go" id="save">Lưu chuyến và bản đồ về điện thoại</button><button class="btn" id="hm">Về màn hình chính</button></div>${detail(t)}</div>`, quit);
+  interact(true); drawTrip(lls); slope(t, lls); on('#hm', () => { if (ok) home(); else { const b = $('#hm'); if (b.dataset.ok) home(); else { b.dataset.ok = 1; b.textContent = 'Chưa lưu. Chạm lần nữa để bỏ chuyến này'; } } });
   on('#save', async e => { const b = e.target; if (ok) return; b.disabled = true; try { const p = await pinFor(lls.map(q => toWu(...q)), s => b.textContent = s); t.tiles = p.saved; await trips.put(t); ok = true; b.textContent = p.full ? `Đã lưu (${vn(p.bytes / 1e6)} MB bản đồ)` : 'Đã lưu chuyến, bản đồ chưa tải đủ'; const h = $('#hm'); if (h) { h.textContent = 'Về màn hình chính'; } } catch (x) { b.disabled = false; b.textContent = 'Chưa lưu được, chạm để thử lại'; } });
 }
-addEventListener('apppause', () => { if (ride) { ride.on = false; ride.brake = false; const b = $('#pe'); if (b) { b.classList.remove('on'); b.textContent = 'ĐẠP'; } } });
+addEventListener('apppause', () => { if (ride) { ride.on = false; ride.brake = false; const b = $('#pe'); if (b) { b.classList.remove('on'); b.textContent = 'Đạp'; } } });
 mapReady.then(() => setTimeout(() => { const a = document.querySelector('.maplibregl-ctrl-attrib'); if (a) { a.classList.remove('maplibregl-compact-show'); a.removeAttribute('open'); } }, 6000));
 if (CHI_LUU) savedList(); else home(false); window.__t = { net, result, F: v => F = v, calc, planForm, begin: startFree, trips, cfg };

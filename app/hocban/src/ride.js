@@ -73,7 +73,7 @@ export class Ride {
     const E = this.env();
     for (let i = 0; i < n; i++) {
       if (this.auto && !this.walk) { this.gt = (this.gt || 0) - h; if (this.gt <= 0) { const g = autoGear(this.gear, this.v, this.g, EFF[this.eff].w); if (g !== this.gear) { this.gear = g; this.gt = .7; } } }
-      let cap = this.e.foot ? 4 : 99; const j = this.jun; if (j && j.dist < 35 && (j.k !== 'n' || Math.abs(j.l[j.sel].rel) > .8)) cap = j.k === 'n' ? 4.2 : Math.max(.4, j.dist * .25);
+      let cap = this.e.foot ? 4 : 99; const j = this.jun; if (j && j.dist < 35 && (j.k !== 'n' || Math.abs(j.l[j.sel].rel) > .8)) cap = j.k === 'n' ? 4.2 : Math.max(1.2, j.dist * .25);
       const r = step(this, h, { on: this.on, brake: this.brake, grade: this.g, unp: E.unp, wind: E.wind, watt: EFF[this.eff].w, kg: this.kg, cap });
       this.t += h; if (this.v > .2) this.mt += h; if (this.v > .2 || this.on) this.kcal += kcal(r.mech, this.cad, h, this.kg); this.crank += this.cad / 60 * h / this.mult * 6.283; this.max = Math.max(this.max, this.v);
       this.move(this.v * h); if (this.done) return;
