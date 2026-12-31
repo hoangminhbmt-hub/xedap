@@ -4,9 +4,7 @@ import 'package:flutter/services.dart';
 import '../guard.dart';
 import '../format.dart';
 import '../heart.dart';
-import '../models.dart';
 import '../settings.dart';
-import '../tracker.dart';
 import '../widgets.dart';
 
 const _title = TextStyle(fontSize: 18, fontWeight: FontWeight.w800);
@@ -626,7 +624,16 @@ class HeartDetailScreen extends StatelessWidget {
 /// Khung nhịp tim: trung bình, cao nhất, biểu đồ, số phút từng mức
 class HeartSummary extends StatelessWidget {
   final HrLog log;
-  const HeartSummary(this.log, {super.key});
+
+  /// false: không lặp lại số trung bình, cao nhất (trang Nhịp tim đã có ở trên)
+  final bool numbers;
+  final EdgeInsets margin;
+  const HeartSummary(
+    this.log, {
+    this.numbers = true,
+    this.margin = const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    super.key,
+  });
 
   Widget _num(String label, int v) => Expanded(
     child: Column(
@@ -660,7 +667,7 @@ class HeartSummary extends StatelessWidget {
     final total = z.values.fold(0, (a, b) => a + b);
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      margin: margin,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: kPanel,
@@ -669,14 +676,18 @@ class HeartSummary extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Nhịp tim (nhịp/phút)',
-            style: TextStyle(color: kAccent, fontWeight: FontWeight.w800),
+          Text(
+            numbers ? 'Nhịp tim (nhịp/phút)' : 'Biểu đồ nhịp tim',
+            style: const TextStyle(color: kAccent, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 6),
-          Row(
-            children: [_num('Trung bình', log.avg), _num('Cao nhất', log.peak)],
-          ),
+          if (numbers)
+            Row(
+              children: [
+                _num('Trung bình', log.avg),
+                _num('Cao nhất', log.peak),
+              ],
+            ),
           if (log.samples.length > 1) ...[
             const SizedBox(height: 10),
             SizedBox(
@@ -687,8 +698,16 @@ class HeartSummary extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(_min(log.samples.first.$1), style: _dim),
-                Text(_min(log.samples.last.$1), style: _dim),
+                Flexible(
+                  child: FittedBox(
+                    child: Text(_min(log.samples.first.$1), style: _dim),
+                  ),
+                ),
+                Flexible(
+                  child: FittedBox(
+                    child: Text(_min(log.samples.last.$1), style: _dim),
+                  ),
+                ),
               ],
             ),
           ],
@@ -907,11 +926,10 @@ class HeartStages extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (!live)
-            const Text(
-              'Nhịp tim từng đoạn',
-              style: TextStyle(color: kAccent, fontWeight: FontWeight.w800),
-            ),
+          const Text(
+            'Nhịp tim từng đoạn',
+            style: TextStyle(color: kAccent, fontWeight: FontWeight.w800),
+          ),
           const SizedBox(height: 8),
           if (hasKm)
             Row(
@@ -952,56 +970,6 @@ class HeartStages extends StatelessWidget {
               ),
             ),
         ],
-      );
-    },
-  );
-}
-
-/// Chạm dòng nhịp tim lúc đang đi: nhịp hiện tại và bảng từng đoạn
-class HeartStagesScreen extends StatelessWidget {
-  const HeartStagesScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Tracker.i, Heart.i, AppSettings.i]),
-    builder: (context, _) {
-      final s = AppSettings.i, t = Tracker.i;
-      final maxHr = s.birthYear == 0 ? 0 : maxHrOf(s.birthYear);
-      return Scaffold(
-        appBar: AppBar(
-          title: const FittedBox(child: Text('Nhịp tim từng đoạn')),
-          actions: [
-            IconButton(
-              tooltip: 'Cảm biến tim',
-              icon: const Icon(Icons.settings, color: kAccent),
-              onPressed: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const HeartScreen())),
-            ),
-          ],
-        ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-          children: [
-            HeartBar(
-              bpm: Heart.i.bpm,
-              status: heartText(Heart.i),
-              limit: s.hrLimit,
-              maxHr: maxHr,
-            ),
-            HeartStages(
-              t.hr.points,
-              maxHr: maxHr,
-              walk: s.mode.isWalk,
-              live: true,
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Đoạn đang đi nằm trên cùng. Không tính lúc dừng. '
-              'Dấu – là đoạn mất tín hiệu dây đeo.',
-              style: _dim,
-            ),
-          ],
-        ),
       );
     },
   );

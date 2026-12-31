@@ -17,6 +17,14 @@ import 'route_map_screen.dart';
 import 'heart_screen.dart' show HeartCard;
 import 'share_screen.dart';
 
+/// Nhãn bản đồ trong app: đủ mọi địa điểm, phóng to tới đâu hiện thêm tới đó
+List<MapLabel> rideMapLabels(Ride r) => r.mode.isWalk
+    ? [
+        ...shareLabels(r),
+        ...poiLabels(r.pois),
+      ] // đi bộ: tên đường + số mét từng đoạn
+    : [...mapLabels(r.places, r.latLngs, max: 10), ...poiLabels(r.pois)];
+
 class SummaryScreen extends StatefulWidget {
   final Ride ride;
   const SummaryScreen(this.ride, {super.key});
@@ -179,14 +187,6 @@ class _SummaryScreenState extends State<SummaryScreen> {
       });
     }
   }
-
-  /// Nhãn bản đồ trong app: đủ mọi địa điểm, phóng to tới đâu hiện thêm tới đó
-  List<MapLabel> _mapLabels(Ride r) => r.mode.isWalk
-      ? [
-          ...shareLabels(r),
-          ...poiLabels(r.pois),
-        ] // đi bộ: tên đường + số mét từng đoạn
-      : [...mapLabels(r.places, r.latLngs, max: 10), ...poiLabels(r.pois)];
 
   /// Tự bổ sung tên đường (nếu thiếu) và địa điểm dọc đường (nếu chưa tìm)
   Future<void> _enrich() async {
@@ -453,7 +453,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                         ],
                       ),
                       MapLabelLayer(
-                        _mapLabels(r),
+                        rideMapLabels(r),
                         size: LabelSize.compact,
                         byZoom: true,
                         // chừa nút Phóng to
@@ -476,7 +476,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
                             builder: (_) => RouteMapScreen(
                               '${r.mode.label} ${fmtDate(r.start)}',
                               pts,
-                              _mapLabels(r),
+                              rideMapLabels(r),
                               heart: _heart,
                             ),
                           ),

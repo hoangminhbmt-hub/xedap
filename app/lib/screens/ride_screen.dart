@@ -17,7 +17,8 @@ import '../tracker.dart';
 import '../voice.dart';
 import '../widgets.dart';
 import 'forecast_screen.dart';
-import 'heart_screen.dart';
+import 'heart_home_screen.dart';
+import 'heart_screen.dart' show HeartBar, heartText;
 import 'maintenance_screen.dart';
 import 'share_screen.dart';
 import 'summary_screen.dart';
@@ -60,21 +61,11 @@ class _RideScreenState extends State<RideScreen> {
     Heart.i.front(_shown && AppSettings.i.mode != VehicleMode.moto);
   }
 
-  Future<void> _tapHeart() async {
-    final h = Heart.i;
-    if (h.state == 'btoff') return Guard.i.enableBt();
-    if (h.state == 'perm') {
-      if (await Guard.i.askPermissions()) h.retry();
-      return;
-    }
-    if (h.quit) return h.retry();
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) =>
-            t.active ? const HeartStagesScreen() : const HeartScreen(),
-      ),
-    );
+  /// Một chạm: mở trang có đủ bản đồ và số liệu nhịp tim; đã ngừng tìm dây thì tìm lại luôn
+  void _tapHeart() {
+    if (Heart.i.quit) Heart.i.retry();
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const HeartHomeScreen()));
   }
 
   /// Dòng nhịp tim: tự vẽ lại theo dây đeo, không kéo cả bản đồ vẽ theo

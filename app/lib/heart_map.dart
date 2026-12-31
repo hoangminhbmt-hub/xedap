@@ -154,12 +154,12 @@ class HeartRoute {
         ],
       ),
     );
-    // hộp 90×100, tâm hộp nằm đúng chỗ nhịp cao nhất
+    // hộp 120×100, tâm hộp nằm đúng chỗ nhịp cao nhất
     return MarkerLayer(
       markers: [
         Marker(
           point: at,
-          width: 90,
+          width: 120,
           height: 100,
           child: IgnorePointer(
             child: Stack(

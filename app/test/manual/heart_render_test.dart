@@ -13,6 +13,7 @@ import 'package:hanh_trinh/heart.dart';
 import 'package:hanh_trinh/main.dart' show Home;
 import 'package:hanh_trinh/places.dart';
 import 'package:hanh_trinh/models.dart';
+import 'package:hanh_trinh/screens/heart_home_screen.dart';
 import 'package:hanh_trinh/screens/heart_screen.dart';
 import 'package:hanh_trinh/screens/summary_screen.dart';
 import 'package:hanh_trinh/settings.dart';
@@ -21,7 +22,7 @@ import 'package:hanh_trinh/tracker.dart';
 import 'package:hanh_trinh/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Dựng các màn nhịp tim ra PNG. OUT, SCREEN=setup|idle|idlewalk|ride|walk|stages|sum|detail, SCALE, BPM (0 = đang tìm), H
+/// Dựng các màn nhịp tim ra PNG. OUT, SCREEN=setup|idle|idlewalk|ride|walk|home|live|none|sum|detail, SCALE, BPM (0 = đang tìm), H
 void main() {
   testWidgets('dựng màn nhịp tim ra PNG (thủ công)', (t) async {
     final e = Platform.environment;
@@ -47,7 +48,7 @@ void main() {
         await x.load();
       }
     });
-    if (sc == 'ride' || sc == 'walk' || sc == 'stages') {
+    if (sc == 'ride' || sc == 'walk' || sc == 'live') {
       final tr = Tracker.i;
       tr.state = TrackState.running;
       tr.startTime = DateTime.now().subtract(const Duration(minutes: 31));
@@ -56,7 +57,12 @@ void main() {
       tr.maxKmh = 27.4;
       tr.kcal = 212;
       tr.movingSecForTest = 1880;
-      final d = Sharing.demoRide().heart!.points;
+      final demo = Sharing.demoRide(lat: 12.68, lng: 108.04);
+      for (final p in demo.points.where((p) => p.time.difference(demo.start).inSeconds <= 1880)) {
+        tr.points.add(p);
+      }
+      tr.current = tr.points.last.latLng;
+      final d = demo.heart!.points;
       for (final p in d.where((p) => p.t <= 1880)) {
         tr.hr.feed(DateTime.now(), p.t, p.bpm, limit: 0, meters: p.m.toDouble());
       }
@@ -84,7 +90,13 @@ void main() {
         ),
         home: switch (sc) {
           'setup' => const HeartScreen(),
-          'stages' => const HeartStagesScreen(),
+          'home' => HeartHomeScreen(load: () async => [Sharing.demoRide(lat: 12.68, lng: 108.04)]),
+          'home2' => HeartHomeScreen(load: () async => [
+              for (final (i, km) in [(2, 5400), (6, 12100), (9, 8800)])
+                Ride.fromJson({...Sharing.demoRide(lat: 12.68, lng: 108.04).toJson(), 'id': 'r$i', 'dist': km,
+                    'start': DateTime(2026, 12, 30 - i, 4, 50).millisecondsSinceEpoch}),
+            ]),
+          'live' || 'none' => HeartHomeScreen(load: () async => []),
           'sum' => SummaryScreen(Sharing.demoRide(lat: 12.68, lng: 108.04)),
           'detail' => HeartDetailScreen(Sharing.demoRide().heart!),
           _ => const Home(),
@@ -101,6 +113,22 @@ void main() {
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
     Tracker.i.notifyListeners();
     await t.pump(const Duration(milliseconds: 300));
+    if (sc == 'home2') {
+      await t.tap(find.byTooltip('Chuyến cũ hơn'));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300)); // khung sau: bản đồ thu vừa, nút đổi màu
+    }
+    if (e['TAP'] == '1') {
+      // từ màn Chạy: chạm dòng nhịp tim
+      await t.tap(find.byType(HeartBar));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+    }
+    final down = double.parse(e['DOWN'] ?? '0'); // kéo trang xuống
+    if (down > 0) {
+      await t.drag(find.byType(ListView).first, Offset(0, -down));
+      await t.pump(const Duration(milliseconds: 300));
+    }
     await t.runAsync(() async {
       final img = await t.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('s'))).toImage(pixelRatio: 1.2);
       final png = await img.toByteData(format: ui.ImageByteFormat.png);
